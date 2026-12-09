@@ -13,18 +13,20 @@
             <ColumnDefinition Width="360"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Colonne gauche : état, graphe, 3 chiffres, diagnostic -->
-        <Grid Grid.Column="0">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+        <!-- Panneau gauche : état, graphe, 3 chiffres, diagnostic -->
+        <Border Grid.Column="0" Style="{StaticResource Panel}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-            <!-- En-tête : un seul état + mode Simulation/Réel -->
-            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="16,12">
-                <Grid>
+                <Grid Grid.Row="0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -44,11 +46,10 @@
                                    Text="scanner : …" TextAlignment="Right"/>
                     </StackPanel>
                 </Grid>
-            </Border>
 
-            <!-- Graphe -->
-            <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,16,0,0" Padding="16">
-                <Grid>
+                <Border Grid.Row="1" Style="{StaticResource SectionDivider}"/>
+
+                <Grid Grid.Row="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -70,16 +71,16 @@
                             <Button x:Name="SpanButton" Content="Fenêtre : 60 s" Padding="10,2" Click="SpanButton_Click"/>
                         </StackPanel>
                     </Grid>
-                    <Border Grid.Row="1" Background="{DynamicResource GraphBgBrush}" CornerRadius="4" ClipToBounds="True">
+                    <Border Grid.Row="1" Background="{DynamicResource GraphBgBrush}" CornerRadius="4"
+                            BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1" ClipToBounds="True">
                         <Canvas x:Name="GraphCanvas" ClipToBounds="True" Background="{DynamicResource GraphBgBrush}"
                                 SizeChanged="GraphCanvas_SizeChanged" MinHeight="220"/>
                     </Border>
                 </Grid>
-            </Border>
 
-            <!-- Trois chiffres -->
-            <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,16,0,0" Padding="16,12">
-                <UniformGrid Columns="3">
+                <Border Grid.Row="3" Style="{StaticResource SectionDivider}"/>
+
+                <UniformGrid Grid.Row="4" Columns="3">
                     <StackPanel Margin="0,0,16,0">
                         <TextBlock Text="Signal actuel" Style="{StaticResource Dim}"/>
                         <TextBlock x:Name="StSignal" Style="{StaticResource MetricValue}" Text="–"/>
@@ -93,19 +94,18 @@
                         <TextBlock x:Name="StLockCountdown" Style="{StaticResource MetricValue}" Text="–"/>
                     </StackPanel>
                 </UniformGrid>
-            </Border>
 
-            <!-- Diagnostic repliable -->
-            <Expander Grid.Row="3" x:Name="DiagnosticExpander" Header="Diagnostic" Margin="0,16,0,0"
-                      IsExpanded="False" Foreground="{DynamicResource TextBrush}">
-                <Border Style="{StaticResource Card}" Margin="0,8,0,0" Padding="16,12">
-                    <StackPanel>
+                <Border Grid.Row="5" Style="{StaticResource SectionDivider}"/>
+
+                <Expander Grid.Row="6" x:Name="DiagnosticExpander" Header="Diagnostic"
+                          IsExpanded="False" Foreground="{DynamicResource TextBrush}">
+                    <StackPanel Margin="0,12,0,0">
                         <UniformGrid Columns="4" Rows="3" Margin="0,0,0,12">
-                            <StackPanel Margin="4,2"><TextBlock Text="Annonces / s" Style="{StaticResource Dim}"/><TextBlock x:Name="StRate" FontSize="16" FontWeight="SemiBold" Text="–"/></StackPanel>
-                            <StackPanel Margin="4,2"><TextBlock Text="Min / Max" Style="{StaticResource Dim}"/><TextBlock x:Name="StMinMax" FontSize="16" FontWeight="SemiBold" Text="–"/></StackPanel>
-                            <StackPanel Margin="4,2"><TextBlock Text="Moyenne ± σ" Style="{StaticResource Dim}"/><TextBlock x:Name="StMean" FontSize="16" FontWeight="SemiBold" Text="–"/></StackPanel>
-                            <StackPanel Margin="4,2"><TextBlock Text="Pente (Theil-Sen)" Style="{StaticResource Dim}" ToolTip="Pente robuste estimée sur la fenêtre"/><TextBlock x:Name="StSlope" FontSize="16" FontWeight="SemiBold" Text="–"/></StackPanel>
-                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Confirmation LOIN" Style="{StaticResource Dim}"/><TextBlock x:Name="StConfirm" FontSize="16" FontWeight="SemiBold" Text="–"/></StackPanel>
+                            <StackPanel Margin="4,2"><TextBlock Text="Annonces / s" Style="{StaticResource Dim}"/><TextBlock x:Name="StRate" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="–"/></StackPanel>
+                            <StackPanel Margin="4,2"><TextBlock Text="Min / Max" Style="{StaticResource Dim}"/><TextBlock x:Name="StMinMax" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="–"/></StackPanel>
+                            <StackPanel Margin="4,2"><TextBlock Text="Moyenne ± σ" Style="{StaticResource Dim}"/><TextBlock x:Name="StMean" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="–"/></StackPanel>
+                            <StackPanel Margin="4,2"><TextBlock Text="Pente (Theil-Sen)" Style="{StaticResource Dim}" ToolTip="Pente robuste estimée sur la fenêtre"/><TextBlock x:Name="StSlope" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="–"/></StackPanel>
+                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Confirmation LOIN" Style="{StaticResource Dim}"/><TextBlock x:Name="StConfirm" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="–"/></StackPanel>
                             <StackPanel Margin="4,8,4,2">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Signal authentifié" Style="{StaticResource Dim}" VerticalAlignment="Center"/>
@@ -114,11 +114,11 @@
                                 <TextBlock x:Name="StAuth" FontSize="16" FontWeight="SemiBold" Text="non"/>
                             </StackPanel>
                             <StackPanel Margin="4,8,4,2"><TextBlock Text="Source" Style="{StaticResource Dim}"/><TextBlock x:Name="StSource" FontSize="16" FontWeight="SemiBold" Text="–"/></StackPanel>
-                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Silence" Style="{StaticResource Dim}"/><TextBlock x:Name="StSilence" FontSize="16" FontWeight="SemiBold" Text="–"/></StackPanel>
-                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Rejets PXK1" Style="{StaticResource Dim}" ToolTip="Annonces rejetées (HMAC, rejeu, fenêtre)"/><TextBlock x:Name="StRejects" FontSize="16" FontWeight="SemiBold" Text="0"/></StackPanel>
-                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Appareils vus (10 s)" Style="{StaticResource Dim}"/><TextBlock x:Name="StDevices" FontSize="16" FontWeight="SemiBold" Text="0"/></StackPanel>
-                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Annonces reçues" Style="{StaticResource Dim}"/><TextBlock x:Name="StTotal" FontSize="16" FontWeight="SemiBold" Text="0"/></StackPanel>
-                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Dernier RSSI" Style="{StaticResource Dim}"/><TextBlock x:Name="StLast" FontSize="16" FontWeight="SemiBold" Text="–"/></StackPanel>
+                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Silence" Style="{StaticResource Dim}"/><TextBlock x:Name="StSilence" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="–"/></StackPanel>
+                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Rejets PXK1" Style="{StaticResource Dim}" ToolTip="Annonces rejetées (HMAC, rejeu, fenêtre)"/><TextBlock x:Name="StRejects" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="0"/></StackPanel>
+                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Appareils vus (10 s)" Style="{StaticResource Dim}"/><TextBlock x:Name="StDevices" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="0"/></StackPanel>
+                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Annonces reçues" Style="{StaticResource Dim}"/><TextBlock x:Name="StTotal" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="0"/></StackPanel>
+                            <StackPanel Margin="4,8,4,2"><TextBlock Text="Dernier RSSI" Style="{StaticResource Dim}"/><TextBlock x:Name="StLast" FontSize="16" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Text="–"/></StackPanel>
                         </UniformGrid>
 
                         <Grid Margin="0,0,0,4">
@@ -138,152 +138,141 @@
                                    Foreground="{DynamicResource DimBrush}" TextWrapping="NoWrap"
                                    TextTrimming="CharacterEllipsis" Height="84"/>
                     </StackPanel>
-                </Border>
-            </Expander>
-        </Grid>
+                </Expander>
+            </Grid>
+        </Border>
 
-        <!-- Colonne droite : réglages -->
-        <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <TextBlock Text="Apparence" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock Text="Thème de l'interface" Style="{StaticResource Dim}" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="ThemeCombo" SelectionChanged="ThemeCombo_Changed">
-                            <ComboBoxItem Content="Sombre" Tag="Dark"/>
-                            <ComboBoxItem Content="Clair" Tag="Light"/>
-                            <ComboBoxItem Content="Système" Tag="System"/>
-                        </ComboBox>
+        <!-- Panneau droit : Mode, Seuils, Appairage, Application -->
+        <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16">
+                <StackPanel>
+                    <TextBlock Text="Apparence" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Text="Thème de l'interface" Style="{StaticResource Dim}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="ThemeCombo" SelectionChanged="ThemeCombo_Changed">
+                        <ComboBoxItem Content="Sombre" Tag="Dark"/>
+                        <ComboBoxItem Content="Clair" Tag="Light"/>
+                        <ComboBoxItem Content="Système" Tag="System"/>
+                    </ComboBox>
+
+                    <Border Style="{StaticResource SectionDivider}"/>
+
+                    <TextBlock Text="Mode" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock x:Name="RealModeHint" Style="{StaticResource Dim}"
+                               Text="L'interrupteur en haut à droite bascule Simulation / Réel. En mode réel : verrouillage de session + extinction de l'écran au LOIN ; écran rallumé au retour. Jamais de déverrouillage."/>
+                    <CheckBox x:Name="DemoCheck" Content="Signal de démonstration (sans téléphone)" Margin="0,10,0,0"
+                              Click="DemoCheck_Click"/>
+
+                    <Border Style="{StaticResource SectionDivider}"/>
+
+                    <TextBlock Text="Seuils" Style="{StaticResource SectionTitle}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="86"/>
+                            <ColumnDefinition Width="36"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Text="Seuil proche" VerticalAlignment="Center" Margin="0,3"
+                                   ToolTip="Entrée PROCHE (dBm) : au-dessus = état PROCHE"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="TbEntree" Margin="0,3" TextAlignment="Right"/>
+                        <TextBlock Grid.Row="0" Grid.Column="2" Text="dBm" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+
+                        <TextBlock Grid.Row="1" Text="Seuil de sortie" VerticalAlignment="Center" Margin="0,3"
+                                   ToolTip="Sortie PROCHE (dBm, hystérésis) : en dessous = quitte PROCHE"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="TbSortie" Margin="0,3" TextAlignment="Right"/>
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="dBm" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+
+                        <TextBlock Grid.Row="2" Text="Seuil loin" VerticalAlignment="Center" Margin="0,3"
+                                   ToolTip="Seuil LOIN (quantile bas sous cette valeur)"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="TbLoin" Margin="0,3" TextAlignment="Right"/>
+                        <TextBlock Grid.Row="2" Grid.Column="2" Text="dBm" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+
+                        <TextBlock Grid.Row="3" Text="Confirmation LOIN" VerticalAlignment="Center" Margin="0,3"
+                                   ToolTip="Durée sous le seuil loin avant action"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="TbConfirmLoin" Margin="0,3" TextAlignment="Right"/>
+                        <TextBlock Grid.Row="3" Grid.Column="2" Text="s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+
+                        <TextBlock Grid.Row="4" Text="Confirmation tendance" VerticalAlignment="Center" Margin="0,3"
+                                   ToolTip="Durée avec tendance descendante pour confirmer plus tôt"/>
+                        <TextBox Grid.Row="4" Grid.Column="1" x:Name="TbConfirmTend" Margin="0,3" TextAlignment="Right"/>
+                        <TextBlock Grid.Row="4" Grid.Column="2" Text="s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+
+                        <TextBlock Grid.Row="5" Text="Fenêtre d'estimation" VerticalAlignment="Center" Margin="0,3"
+                                   ToolTip="Fenêtre glissante pour les quantiles"/>
+                        <TextBox Grid.Row="5" Grid.Column="1" x:Name="TbFenetre" Margin="0,3" TextAlignment="Right"/>
+                        <TextBlock Grid.Row="5" Grid.Column="2" Text="s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+
+                        <TextBlock Grid.Row="6" Text="Considéré perdu après" VerticalAlignment="Center" Margin="0,3"
+                                   ToolTip="Sans annonce authentifiée pendant cette durée → PERDU"/>
+                        <TextBox Grid.Row="6" Grid.Column="1" x:Name="TbPerdu" Margin="0,3" TextAlignment="Right"/>
+                        <TextBlock Grid.Row="6" Grid.Column="2" Text="s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+
+                        <TextBlock Grid.Row="7" Text="Pente de tendance" VerticalAlignment="Center" Margin="0,3"
+                                   ToolTip="Seuil Theil-Sen (dB/s) pour tendance descendante"/>
+                        <TextBox Grid.Row="7" Grid.Column="1" x:Name="TbPente" Margin="0,3" TextAlignment="Right"/>
+                        <TextBlock Grid.Row="7" Grid.Column="2" Text="dB/s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="Appliquer" Style="{StaticResource PrimaryButton}" Click="ApplyThresholds_Click"/>
+                        <Button Content="Valeurs par défaut" Margin="8,0,0,0" Style="{StaticResource SecondaryButton}" Click="ResetThresholds_Click"/>
                     </StackPanel>
-                </Border>
+                    <TextBlock x:Name="ThresholdMsg" Margin="0,8,0,0" Foreground="{DynamicResource AmberBrush}" Visibility="Collapsed"/>
+                    <Button Content="Calibrer…" Margin="0,10,0,0" Click="Calibrate_Click"
+                            ToolTip="Assistant collé / 2 m / 5 m / 10 m"/>
+                    <TextBlock Style="{StaticResource Dim}" Margin="0,8,0,0"
+                               Text="Règle : ≤ 2 m = PROCHE (jamais de verrouillage). LOIN seulement au-delà d'environ 5 m, confirmé."/>
 
-                <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Mode" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock x:Name="RealModeHint" Style="{StaticResource Dim}"
-                                   Text="L'interrupteur en haut à droite bascule Simulation / Réel. En mode réel : verrouillage de session + extinction de l'écran au LOIN ; écran rallumé au retour. Jamais de déverrouillage."/>
-                        <CheckBox x:Name="DemoCheck" Content="Signal de démonstration (sans téléphone)" Margin="0,10,0,0"
-                                  Click="DemoCheck_Click"/>
-                    </StackPanel>
-                </Border>
+                    <Border Style="{StaticResource SectionDivider}"/>
 
-                <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Seuils" Style="{StaticResource SectionTitle}"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="86"/>
-                                <ColumnDefinition Width="36"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
+                    <TextBlock Text="Appairage" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock x:Name="KeyStatus" Text="Clé d'appairage : …" Margin="0,0,0,8"/>
+                    <Button Content="Afficher le QR d'appairage…" Click="Pair_Click"/>
+                    <TextBlock Style="{StaticResource Dim}" Margin="0,8,0,0"
+                               Text="La clé (32 octets) est chiffrée par DPAPI dans votre profil. Elle n'est affichée que dans le QR, jamais journalisée."/>
 
-                            <TextBlock Grid.Row="0" Text="Seuil proche" VerticalAlignment="Center" Margin="0,3"
-                                       ToolTip="Entrée PROCHE (dBm) : au-dessus = état PROCHE"/>
-                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="TbEntree" Margin="0,3" TextAlignment="Right"/>
-                            <TextBlock Grid.Row="0" Grid.Column="2" Text="dBm" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <Border Style="{StaticResource SectionDivider}"/>
 
-                            <TextBlock Grid.Row="1" Text="Seuil de sortie" VerticalAlignment="Center" Margin="0,3"
-                                       ToolTip="Sortie PROCHE (dBm, hystérésis) : en dessous = quitte PROCHE"/>
-                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="TbSortie" Margin="0,3" TextAlignment="Right"/>
-                            <TextBlock Grid.Row="1" Grid.Column="2" Text="dBm" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-
-                            <TextBlock Grid.Row="2" Text="Seuil loin" VerticalAlignment="Center" Margin="0,3"
-                                       ToolTip="Seuil LOIN (quantile bas sous cette valeur)"/>
-                            <TextBox Grid.Row="2" Grid.Column="1" x:Name="TbLoin" Margin="0,3" TextAlignment="Right"/>
-                            <TextBlock Grid.Row="2" Grid.Column="2" Text="dBm" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-
-                            <TextBlock Grid.Row="3" Text="Confirmation LOIN" VerticalAlignment="Center" Margin="0,3"
-                                       ToolTip="Durée sous le seuil loin avant action"/>
-                            <TextBox Grid.Row="3" Grid.Column="1" x:Name="TbConfirmLoin" Margin="0,3" TextAlignment="Right"/>
-                            <TextBlock Grid.Row="3" Grid.Column="2" Text="s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-
-                            <TextBlock Grid.Row="4" Text="Confirmation tendance" VerticalAlignment="Center" Margin="0,3"
-                                       ToolTip="Durée avec tendance descendante pour confirmer plus tôt"/>
-                            <TextBox Grid.Row="4" Grid.Column="1" x:Name="TbConfirmTend" Margin="0,3" TextAlignment="Right"/>
-                            <TextBlock Grid.Row="4" Grid.Column="2" Text="s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-
-                            <TextBlock Grid.Row="5" Text="Fenêtre d'estimation" VerticalAlignment="Center" Margin="0,3"
-                                       ToolTip="Fenêtre glissante pour les quantiles"/>
-                            <TextBox Grid.Row="5" Grid.Column="1" x:Name="TbFenetre" Margin="0,3" TextAlignment="Right"/>
-                            <TextBlock Grid.Row="5" Grid.Column="2" Text="s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-
-                            <TextBlock Grid.Row="6" Text="Considéré perdu après" VerticalAlignment="Center" Margin="0,3"
-                                       ToolTip="Sans annonce authentifiée pendant cette durée → PERDU"/>
-                            <TextBox Grid.Row="6" Grid.Column="1" x:Name="TbPerdu" Margin="0,3" TextAlignment="Right"/>
-                            <TextBlock Grid.Row="6" Grid.Column="2" Text="s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-
-                            <TextBlock Grid.Row="7" Text="Pente de tendance" VerticalAlignment="Center" Margin="0,3"
-                                       ToolTip="Seuil Theil-Sen (dB/s) pour tendance descendante"/>
-                            <TextBox Grid.Row="7" Grid.Column="1" x:Name="TbPente" Margin="0,3" TextAlignment="Right"/>
-                            <TextBlock Grid.Row="7" Grid.Column="2" Text="dB/s" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-                        </Grid>
-                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                            <Button Content="Appliquer" Style="{StaticResource PrimaryButton}" Click="ApplyThresholds_Click"/>
-                            <Button Content="Valeurs par défaut" Margin="8,0,0,0" Style="{StaticResource SecondaryButton}" Click="ResetThresholds_Click"/>
-                        </StackPanel>
-                        <TextBlock x:Name="ThresholdMsg" Margin="0,8,0,0" Foreground="{DynamicResource AmberBrush}" Visibility="Collapsed"/>
-                        <Button Content="Calibrer…" Margin="0,10,0,0" Click="Calibrate_Click"
-                                ToolTip="Assistant collé / 2 m / 5 m / 10 m"/>
-                        <TextBlock Style="{StaticResource Dim}" Margin="0,8,0,0"
-                                   Text="Règle : ≤ 2 m = PROCHE (jamais de verrouillage). LOIN seulement au-delà d'environ 5 m, confirmé."/>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Appairage" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock x:Name="KeyStatus" Text="Clé d'appairage : …" Margin="0,0,0,8"/>
-                        <Button Content="Afficher le QR d'appairage…" Click="Pair_Click"/>
-                        <TextBlock Style="{StaticResource Dim}" Margin="0,8,0,0"
-                                   Text="La clé (32 octets) est chiffrée par DPAPI dans votre profil. Elle n'est affichée que dans le QR, jamais journalisée."/>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Application Android" Style="{StaticResource SectionTitle}"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="Scannez pour télécharger l'APK :" Style="{StaticResource Dim}"/>
-                                <TextBox x:Name="ApkUrlBox" Margin="0,6,0,0" TextWrapping="Wrap" AcceptsReturn="False" FontSize="11" MinHeight="54"
-                                         VerticalContentAlignment="Top" Visibility="Collapsed"/>
-                                <TextBlock x:Name="ApkLinkText" Margin="0,8,0,0" Cursor="Hand"
-                                           Foreground="{DynamicResource AccentBrush}" TextDecorations="Underline"
-                                           Text="Ouvrir dans Drive" MouseLeftButtonUp="ApkLink_Click"
-                                           ToolTip="Ouvre le lien APK dans le navigateur"/>
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button Content="Mettre à jour le QR" Click="ApkUrl_Click" Visibility="Collapsed"/>
-                                    <Button Content="Défaut" Margin="6,0,0,0" Click="ApkUrlDefault_Click" Visibility="Collapsed"/>
-                                </StackPanel>
+                    <TextBlock Text="Application Android" Style="{StaticResource SectionTitle}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Scannez pour télécharger l'APK :" Style="{StaticResource Dim}"/>
+                            <TextBox x:Name="ApkUrlBox" Margin="0,6,0,0" TextWrapping="Wrap" AcceptsReturn="False" FontSize="11" MinHeight="54"
+                                     VerticalContentAlignment="Top" Visibility="Collapsed"/>
+                            <TextBlock x:Name="ApkLinkText" Margin="0,8,0,0" Cursor="Hand"
+                                       Foreground="{DynamicResource AccentBrush}" TextDecorations="Underline"
+                                       Text="Ouvrir dans Drive" MouseLeftButtonUp="ApkLink_Click"
+                                       ToolTip="Ouvre le lien APK dans le navigateur"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="Mettre à jour le QR" Click="ApkUrl_Click" Visibility="Collapsed"/>
+                                <Button Content="Défaut" Margin="6,0,0,0" Click="ApkUrlDefault_Click" Visibility="Collapsed"/>
                             </StackPanel>
-                            <Border Grid.Column="1" Background="White" CornerRadius="4" Padding="2" Margin="12,0,0,0" VerticalAlignment="Top">
-                                <Image x:Name="ApkQr" Width="160" Height="160" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
-                            </Border>
-                        </Grid>
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource Card}" Margin="0,16,0,16">
-                    <StackPanel>
-                        <TextBlock Text="Application" Style="{StaticResource SectionTitle}"/>
-                        <CheckBox x:Name="AutoStartCheck" Content="Démarrer à l'ouverture de session (HKCU\Run)" Click="AutoStart_Click"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                            <Button x:Name="UpdateButton" Content="Vérifier les mises à jour" Click="Update_Click"/>
-                            <Button Content="Dossier des journaux" Margin="8,0,0,0" Click="OpenLog_Click"/>
-                            <Button Content="Exporter CSV" Margin="8,0,0,0" Click="ExportCsv_Click"/>
                         </StackPanel>
-                        <TextBlock x:Name="VersionText" Style="{StaticResource Dim}" Margin="0,10,0,0"/>
+                        <Border Grid.Column="1" Background="White" CornerRadius="4" Padding="2" Margin="12,0,0,0" VerticalAlignment="Top"
+                                BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1">
+                            <Image x:Name="ApkQr" Width="160" Height="160" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                        </Border>
+                    </Grid>
+
+                    <Border Style="{StaticResource SectionDivider}"/>
+
+                    <TextBlock Text="Application" Style="{StaticResource SectionTitle}"/>
+                    <CheckBox x:Name="AutoStartCheck" Content="Démarrer à l'ouverture de session (HKCU\Run)" Click="AutoStart_Click"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button x:Name="UpdateButton" Content="Vérifier les mises à jour" Click="Update_Click"/>
+                        <Button Content="Dossier des journaux" Margin="8,0,0,0" Click="OpenLog_Click"/>
+                        <Button Content="Exporter CSV" Margin="8,0,0,0" Click="ExportCsv_Click"/>
                     </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Dim}" Margin="0,10,0,0"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
     </Grid>
 </Window>

@@ -13,8 +13,8 @@
 | Bloc | Commit | État |
 |------|--------|------|
 | P0 — Hiérarchie / langage | `9806d15` | Fait — en-tête, Diagnostic, 3 métriques, graphe épuré |
-| P1 — Palette / typo | *(en cours)* | Tokens Fluent clair/sombre, Segoe UI Variable 14, titres 14 semibold, chiffres tabulaires, accent #0067C0/#4CC2FF |
-| P2 — Densité / forme | — | À faire (coins 4, QR 160, SecondaryButton déjà amorcés) |
+| P1 — Palette / typo | `820e3c5` | Fait — tokens Fluent, Segoe UI Variable, AA |
+| P2 — Densité / forme | *(en cours)* | Deux panneaux + filets, coins 4 px, QR 160, Appliquer / secondaire |
 | Icônes / logo | — | À faire |
 | Build exe 1.2.1 + captures | — | À faire |
 
