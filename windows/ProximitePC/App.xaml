@@ -12,11 +12,18 @@
         <SolidColorBrush x:Key="BorderBrush2" Color="#323C52"/>
         <SolidColorBrush x:Key="TextBrush" Color="#E6EAF2"/>
         <SolidColorBrush x:Key="DimBrush" Color="#8E98AD"/>
-        <SolidColorBrush x:Key="AccentBrush" Color="#4C9AFF"/>
-        <SolidColorBrush x:Key="GreenBrush" Color="#3DDC84"/>
-        <SolidColorBrush x:Key="AmberBrush" Color="#FFB020"/>
-        <SolidColorBrush x:Key="RedBrush" Color="#FF5C5C"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#3D7EA6"/>
+        <SolidColorBrush x:Key="GreenBrush" Color="#2A9D8F"/>
+        <SolidColorBrush x:Key="AmberBrush" Color="#C48B40"/>
+        <SolidColorBrush x:Key="RedBrush" Color="#C04B4B"/>
         <SolidColorBrush x:Key="GraphBgBrush" Color="#0C0F15"/>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Background" Value="{StaticResource Panel2Brush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush2}"/>
+            <Setter Property="Padding" Value="8,4"/>
+        </Style>
 
         <Style TargetType="Window">
             <Setter Property="Background" Value="{StaticResource BgBrush}"/>

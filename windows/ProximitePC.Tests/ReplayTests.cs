@@ -155,10 +155,11 @@ public class ReplayTests
     [Fact]
     public void Hysteresis_proche_et_hesitant_sans_LOIN()
     {
-        var ticks = Replay(t => t < 20 ? -62 : t < 50 ? -69 : -73, 80, 0.5);
-        // -69 : entre sortie (-70) et entree (-66) => on reste PROCHE
+        // Défauts prudents : entrée -72, sortie -78, LOIN -88
+        var ticks = Replay(t => t < 20 ? -62 : t < 50 ? -74 : -80, 80, 0.5);
+        // -74 : au-dessus de l'entrée (-72) encore ? non → mais on était PROCHE : reste tant que ≥ sortie
         Assert.Equal(ProximityState.Proche, ticks.First(x => x.T == 45).Snap.Etat);
-        // -73 : sous la sortie PROCHE mais au-dessus de LOIN (-80) => HESITANT, jamais LOIN
+        // -80 : sous la sortie PROCHE (-78) mais au-dessus de LOIN (-88) => HÉSITANT, jamais LOIN
         Assert.Equal(ProximityState.Hesitant, ticks[^1].Snap.Etat);
         Assert.DoesNotContain(ticks, x => x.Snap.Decision == Decision.Loin);
     }
@@ -166,7 +167,8 @@ public class ReplayTests
     [Fact]
     public void Hesitant_depuis_le_depart_ne_devient_pas_PROCHE_en_zone_intermediaire()
     {
-        var ticks = Replay(_ => -69, 40);
+        // Entre sortie (-78) et entrée (-72) : HÉSITANT
+        var ticks = Replay(_ => -75, 40);
         Assert.Equal(ProximityState.Hesitant, ticks[^1].Snap.Etat);
     }
 

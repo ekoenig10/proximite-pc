@@ -60,9 +60,13 @@
                             <Rectangle Width="18" Height="3" Fill="#4DD0E1" VerticalAlignment="Center"/>
                             <TextBlock Text="filtre p75 (proximité)" Margin="6,0,18,0" Style="{StaticResource Dim}"/>
                             <Rectangle Width="18" Height="3" Fill="#FFB020" VerticalAlignment="Center"/>
-                            <TextBlock Text="filtre p30 (décision LOIN)" Margin="6,0,0,0" Style="{StaticResource Dim}"/>
+                            <TextBlock Text="filtre p45 (décision LOIN)" Margin="6,0,0,0" Style="{StaticResource Dim}"/>
                         </StackPanel>
-                        <Button x:Name="SpanButton" Content="Fenêtre : 60 s" HorizontalAlignment="Right" Padding="10,2" Click="SpanButton_Click"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <CheckBox x:Name="GraphAutoScaleCheck" Content="Échelle Y auto" Margin="0,0,10,0"
+                                      Click="GraphAutoScale_Click" VerticalAlignment="Center"/>
+                            <Button x:Name="SpanButton" Content="Fenêtre : 60 s" Padding="10,2" Click="SpanButton_Click"/>
+                        </StackPanel>
                     </Grid>
                     <Border Grid.Row="1" Background="{StaticResource GraphBgBrush}" CornerRadius="6" ClipToBounds="True">
                         <Canvas x:Name="GraphCanvas" ClipToBounds="True" Background="{StaticResource GraphBgBrush}"
@@ -137,7 +141,7 @@
                             <TextBox Grid.Row="1" Grid.Column="1" x:Name="TbSortie" Margin="0,3"/>
                             <TextBlock Grid.Row="1" Grid.Column="2" Text="dBm" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
 
-                            <TextBlock Grid.Row="2" Text="LOIN (p30 sous)" VerticalAlignment="Center" Margin="0,3"/>
+                            <TextBlock Grid.Row="2" Text="LOIN (p45 sous)" VerticalAlignment="Center" Margin="0,3"/>
                             <TextBox Grid.Row="2" Grid.Column="1" x:Name="TbLoin" Margin="0,3"/>
                             <TextBlock Grid.Row="2" Grid.Column="2" Text="dBm" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0"/>
 
@@ -166,7 +170,9 @@
                             <Button Content="Valeurs par défaut" Margin="8,0,0,0" Click="ResetThresholds_Click"/>
                         </StackPanel>
                         <TextBlock x:Name="ThresholdMsg" Margin="0,8,0,0" Foreground="{StaticResource AmberBrush}" Visibility="Collapsed"/>
-                        <Button Content="Calibrer…  (collé, assis, 1 m, 2 m)" Margin="0,10,0,0" Click="Calibrate_Click"/>
+                        <Button Content="Calibrer…  (collé, 2 m, 5 m, 10 m)" Margin="0,10,0,0" Click="Calibrate_Click"/>
+                        <TextBlock Style="{StaticResource Dim}" Margin="0,8,0,0"
+                                   Text="Règle : ≤ 2 m = PROCHE (jamais de verrouillage). LOIN seulement au-delà d'environ 5 m, confirmé."/>
                     </StackPanel>
                 </Border>
 
@@ -210,6 +216,12 @@
                 <Border Style="{StaticResource Card}" Margin="0,12,0,12">
                     <StackPanel>
                         <TextBlock Text="APPLICATION" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Thème" Style="{StaticResource Dim}" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="ThemeCombo" Margin="0,0,0,10" SelectionChanged="ThemeCombo_Changed">
+                            <ComboBoxItem Content="Sombre" Tag="Dark"/>
+                            <ComboBoxItem Content="Clair" Tag="Light"/>
+                            <ComboBoxItem Content="Système" Tag="System"/>
+                        </ComboBox>
                         <CheckBox x:Name="AutoStartCheck" Content="Démarrer à l'ouverture de session (HKCU\Run)" Click="AutoStart_Click"/>
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <Button x:Name="UpdateButton" Content="Vérifier les mises à jour" Click="Update_Click"/>

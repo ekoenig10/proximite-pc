@@ -8,7 +8,7 @@ using ProximitePC.Engine;
 
 namespace ProximitePC.Views;
 
-/// <summary>Assistant de calibrage en 4 etapes (colle, assis, 1 m, 2 m), 20 s chacune, puis validation par l'utilisateur.</summary>
+/// <summary>Assistant de calibrage en 4 etapes (colle, 2 m, 5 m, 10 m), 20 s chacune, puis validation par l'utilisateur.</summary>
 public partial class CalibrationWindow : Window
 {
     private const double PrepSec = 5;
@@ -17,9 +17,9 @@ public partial class CalibrationWindow : Window
     private static readonly string[] Help =
     {
         "Posez le téléphone contre le PC (contre le boîtier ou le clavier) et ne bougez plus.",
-        "Asseyez-vous à votre place de travail habituelle, téléphone comme d'habitude (poche ou bureau). Travaillez normalement, sans chercher à rester immobile.",
-        "Levez-vous et tenez-vous à environ 1 mètre du PC, téléphone sur vous.",
-        "Éloignez-vous à environ 2 mètres du PC, téléphone sur vous.",
+        "Tenez-vous à environ 2 mètres du PC, téléphone sur vous (poche ou main). Tout ce qui est à 2 m ou moins restera PROCHE.",
+        "Éloignez-vous à environ 5 mètres. Le verrouillage ne doit se déclencher qu'au-delà de cette distance.",
+        "Éloignez-vous à environ 10 mètres (ou hors de portée claire) pour ancrer le LOIN lointain.",
     };
 
     private readonly ProximitySettings _current;
@@ -169,7 +169,7 @@ public partial class CalibrationWindow : Window
 
         var p = Result.Proposed;
         ProposedText.Text = $"Seuils proposés : entrée PROCHE {p.EntreeProche:0}  ·  sortie PROCHE {p.SortieProche:0}  ·  LOIN {p.Loin:0} dBm";
-        WarningText.Text = string.Join(Environment.NewLine, Result.Warnings.Select(w => "⚠ " + w));
+        WarningText.Text = string.Join(Environment.NewLine, Result.Warnings.Select(w => "• " + w));
         WarningText.Visibility = Result.Warnings.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         ApplyButton.IsEnabled = Math.Abs(p.EntreeProche - _current.EntreeProche) > 1e-9
                                 || Math.Abs(p.SortieProche - _current.SortieProche) > 1e-9

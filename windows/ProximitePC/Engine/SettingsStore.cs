@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace ProximitePC.Engine;
 
+public enum UiThemeKind { Dark, Light, System }
+
 /// <summary>Reglages utilisateur (seuils du moteur et options). Le mode reel n'est JAMAIS persiste.</summary>
 public sealed class ProximitySettings
 {
@@ -15,16 +17,24 @@ public sealed class ProximitySettings
     /// <summary>Quantile bas (estimation pour la decision LOIN).</summary>
     public const double QuantileBas = 0.45;
 
-    public double EntreeProche { get; set; } = -66;
-    public double SortieProche { get; set; } = -70;
-    public double Loin { get; set; } = -80;
-    public double ConfirmLoinSec { get; set; } = 5;
-    public double ConfirmTendanceSec { get; set; } = 3;
+    // Valeurs prudentes sans mesures 5 m / 10 m :
+    // collé ~ -55…-65, bureau ~ -60…-75, 1–2 m souvent -75…-90.
+    // ≤ 2 m doit rester PROCHE → entrée assez basse ; LOIN seulement au-delà ~5 m → -88.
+    public double EntreeProche { get; set; } = -72;
+    public double SortieProche { get; set; } = -78;
+    public double Loin { get; set; } = -88;
+    public double ConfirmLoinSec { get; set; } = 8;
+    public double ConfirmTendanceSec { get; set; } = 5;
     public double FenetreSec { get; set; } = 8;
     public double PerduApresSec { get; set; } = 8;
     public double PenteTendance { get; set; } = -1.5;
 
     public string ApkUrl { get; set; } = DefaultApkUrl;
+
+    /// <summary>Échelle Y du graphe adaptée aux données (sinon fixe -35…-105).</summary>
+    public bool GraphAutoScale { get; set; } = true;
+
+    public UiThemeKind Theme { get; set; } = UiThemeKind.Dark;
 
     public ProximitySettings Clone() => (ProximitySettings)MemberwiseClone();
 
@@ -44,6 +54,26 @@ public sealed class ProximitySettings
         if (!(PenteTendance is >= -20 and <= -0.1)) return "Pente de tendance : entre -20 et -0,1 dB/s.";
         return null;
     }
+
+    /// <summary>
+    /// Corrige les calibrages trop serrés (ex. LOIN -71 après l'ancien assistant) qui provoquent
+    /// des verrouillages téléphone collé. Ne touche pas à ApkUrl / Theme / GraphAutoScale.
+    /// </summary>
+    public bool SanitizeAggressiveThresholds()
+    {
+        // Ne corriger que les calibrages clairement dangereux (ex. incident LOIN -71).
+        // Un LOIN à -80 reste acceptable ; les défauts prudents sont à -88.
+        bool aggressive = Loin >= -75 || (SortieProche - Loin) < 4;
+        if (!aggressive) return false;
+        var fresh = new ProximitySettings();
+        EntreeProche = fresh.EntreeProche;
+        SortieProche = fresh.SortieProche;
+        Loin = fresh.Loin;
+        ConfirmLoinSec = Math.Max(ConfirmLoinSec, fresh.ConfirmLoinSec);
+        ConfirmTendanceSec = Math.Max(ConfirmTendanceSec, fresh.ConfirmTendanceSec);
+        if (ConfirmTendanceSec > ConfirmLoinSec) ConfirmTendanceSec = Math.Min(5, ConfirmLoinSec);
+        return true;
+    }
 }
 
 public static class SettingsStore
@@ -53,6 +83,7 @@ public static class SettingsStore
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
         PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() },
     };
 
     public static string DataDirectory =>
@@ -68,10 +99,16 @@ public static class SettingsStore
             if (!File.Exists(path)) return new ProximitySettings();
             var s = JsonSerializer.Deserialize<ProximitySettings>(File.ReadAllText(path), Options);
             if (s is null || s.Validate() is not null) return new ProximitySettings();
+            bool dirty = false;
             if (string.IsNullOrWhiteSpace(s.ApkUrl) ||
                 string.Equals(s.ApkUrl.Trim(), ProximitySettings.LegacyApkUrlV10, StringComparison.OrdinalIgnoreCase))
             {
                 s.ApkUrl = ProximitySettings.DefaultApkUrl;
+                dirty = true;
+            }
+            if (s.SanitizeAggressiveThresholds()) dirty = true;
+            if (dirty)
+            {
                 try { Save(s, path); } catch { /* reglages optionnels */ }
             }
             return s;
@@ -88,6 +125,7 @@ public static class SettingsStore
         var dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
         var tmp = path + ".tmp";
+        // Le mode reel n'est jamais dans ce fichier (pas de propriete RealMode).
         File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
         File.Move(tmp, path, overwrite: true);
     }

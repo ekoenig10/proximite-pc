@@ -63,15 +63,24 @@ public partial class MainWindow : Window
         }
 
         _settings = SettingsStore.Load();
+        ThemeApplier.Apply(_settings.Theme);
         _engine = new ProximityEngine(_settings);
         _verifier = new PxkVerifier(DpapiKeyStore.Load());
         _controller = new ActionController(new WindowsSystemActions(), msg => _journal.Write(msg));
+        // Mode réel jamais restauré depuis le disque : toujours simulation au démarrage.
 
         _journal.LineWritten += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         _ble.Advertisement += OnAdvertisement;
         _ble.StatusChanged += OnScannerStatus;
 
         FillThresholdBoxes(_settings);
+        GraphAutoScaleCheck.IsChecked = _settings.GraphAutoScale;
+        ThemeCombo.SelectedIndex = _settings.Theme switch
+        {
+            UiThemeKind.Light => 1,
+            UiThemeKind.System => 2,
+            _ => 0,
+        };
         RefreshApkQr();
         RefreshKeyStatus();
         AutoStartCheck.IsChecked = AutoStart.IsEnabled();
@@ -82,6 +91,9 @@ public partial class MainWindow : Window
         VersionText.Text = $"ProximitePC {UpdateChecker.CurrentVersion} · mises à jour : " +
                            (UpdateConfig.Enabled ? $"{UpdateConfig.GITHUB_OWNER}/{UpdateConfig.GITHUB_REPO}" : "désactivées (source non configurée)");
         UpdateModeBadge();
+        if (_settings.Loin <= Calibrator.LoinPrudentMax && Math.Abs(_settings.Loin - (-88)) < 0.1)
+            _journal.Write("seuils prudents actifs : ≤ 2 m = PROCHE, LOIN au-delà ~5 m (entrée/sortie/loin = "
+                           + $"{_settings.EntreeProche:0}/{_settings.SortieProche:0}/{_settings.Loin:0} dBm)");
 
         if (args.Contains("--demo"))
         {
@@ -160,7 +172,10 @@ public partial class MainWindow : Window
 
         var snap = _engine.Evaluate(now);
         _lastSnap = snap;
-        _controller.Process(snap, scannerError: !_demo && !_scannerOk);
+        bool authenticated;
+        lock (_authLock)
+            authenticated = _demo || (_lastAuthT is not null && now - _lastAuthT.Value <= _settings.PerduApresSec);
+        _controller.Process(snap, scannerError: !_demo && !_scannerOk, authenticated: authenticated);
 
         foreach (var kv in _devices)
             if (now - kv.Value > 30) _devices.TryRemove(kv.Key, out _);
@@ -229,7 +244,32 @@ public partial class MainWindow : Window
                 : "En attente d'annonces authentifiées du téléphone…";
         }
         GraphRenderer.Draw(GraphCanvas, new GraphData(
-            now, _graphSpan, _engine.GetSeries(now, _graphSpan + 1), _engine.GetHistory(now, _graphSpan + 1), _settings, msg));
+            now, _graphSpan, _engine.GetSeries(now, _graphSpan + 1), _engine.GetHistory(now, _graphSpan + 1),
+            _settings, msg, AutoScale: _settings.GraphAutoScale));
+    }
+
+    private void GraphAutoScale_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.GraphAutoScale = GraphAutoScaleCheck.IsChecked == true;
+        try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+    }
+
+    private void ThemeCombo_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (ThemeCombo.SelectedItem is not System.Windows.Controls.ComboBoxItem item) return;
+        var kind = (item.Tag as string) switch
+        {
+            "Light" => UiThemeKind.Light,
+            "System" => UiThemeKind.System,
+            _ => UiThemeKind.Dark,
+        };
+        _settings.Theme = kind;
+        ThemeApplier.Apply(kind);
+        try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+        bool wantDark = kind == UiThemeKind.Dark || (kind == UiThemeKind.System && ThemeApplier.IsSystemDark());
+        WindowHelper.ApplyDarkTitleBar(this, wantDark);
     }
 
     private void GraphCanvas_SizeChanged(object sender, SizeChangedEventArgs e)

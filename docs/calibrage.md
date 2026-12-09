@@ -10,15 +10,27 @@
 
 1. **Hampel** sur la fenêtre (présence) : rejette les creux isolés (> 3 MAD) avant le **quantile haut p75**
 2. **Quantile bas p45** sur les mesures brutes pour la décision LOIN (ne pas Hampel-er un vrai départ)
-3. **Tendance** : (médiane 0–2,5 s − médiane 2,5–7,5 s) / 5 → si ≤ −1,5 dB/s, confirmation LOIN raccourcie (3 s au lieu de 5)
-4. Seuils par défaut (à recalibrer après passage en TX_HIGH / 250 ms) : entrée −66, sortie −70, LOIN −80
+3. **Tendance** : (médiane 0–2,5 s − médiane 2,5–7,5 s) / 5 → si ≤ −1,5 dB/s, confirmation LOIN raccourcie
+4. **Règle métier (1.1.1)** : tout ce qui est à **2 m ou moins = PROCHE** (jamais de verrouillage). LOIN seulement **au-delà d’environ 5 m**, confirmé.
+5. Seuils par défaut prudents (sans mesures 5 m / 10 m) : entrée **−72**, sortie **−78**, LOIN **−88**, confirmation **8 s** / tendance **5 s**.
 
-## Assistant PC
+## Assistant PC (1.1.1)
 
-Collé → assis → debout 1 m → 2 m (~20 s chacun) :
+Collé → **2 m** → **5 m** → **10 m** (~20 s chacun) :
 
-- Entrée PROCHE ≈ p25 « assis »
-- LOIN ≈ milieu entre p10 « assis » et p90 « 1 m »
+- Entrée PROCHE ≈ p10 « 2 m » (même les creux à 2 m restent PROCHE)
+- Sortie ≈ entrée − 5 dB
+- LOIN ≈ milieu entre p10 « 2 m » et p90 « 5 m », plafonné à ≤ −82 dBm et sortie − 8 dB
+
+### Incident 09/12/2026 ~19:36 (mode réel)
+
+L’ancien assistant (collé / assis / 1 m / 2 m) a proposé **LOIN −71** (entrée −64, sortie −68). Téléphone collé : creux RSSI typiques −70…−74 → faux LOIN et verrouillages en boucle (19:36:52, 19:37:08, 19:37:51). Correctif : nouveaux seuils + garde-fous (PROCHE stable ≥ 5 s, ≤ 1 verrouillage / 2 min, doute = pas d’action).
+
+## Garde-fous actions
+
+- Mode réel **jamais persisté** (simulation au démarrage).
+- Pas de verrouillage si non authentifié, PERDU, scanner en erreur, ou PROCHE pas encore stable 5 s.
+- Après un verrouillage : il faut à nouveau un PROCHE stable ; cooldown 120 s.
 
 ## Replay CSV (annonces authentifiées ~18:15–18:37, cadence ~1,5 s)
 
@@ -30,4 +42,4 @@ Collé → assis → debout 1 m → 2 m (~20 s chacun) :
 | Délai LOIN 18:33:10 | 13,1 s | — |
 | Délai LOIN 18:36:26 | — | 13,6 s |
 
-Objectif « 0 LOIN assis + départ ≤ 8 s » **non atteint** sur ces traces espacées (1 annonce / ~1,5 s). L’APK 1.1 (250 ms, TX HIGH) doit fournir assez d’échantillons ; **rejouer le calibrage personnel** ensuite.
+Objectif « 0 LOIN assis + départ ≤ 8 s » **non atteint** sur ces traces espacées. Avec APK 1.1 (250 ms) + seuils 1.1.1, rejouer le calibrage collé / 2 m / 5 m / 10 m.

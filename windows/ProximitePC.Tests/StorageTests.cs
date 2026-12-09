@@ -58,11 +58,11 @@ public class StorageTests : IDisposable
     public void Reglages_par_defaut_conformes_au_cahier_des_charges()
     {
         var s = new ProximitySettings();
-        Assert.Equal(-66, s.EntreeProche);
-        Assert.Equal(-70, s.SortieProche);
-        Assert.Equal(-80, s.Loin);
-        Assert.Equal(5, s.ConfirmLoinSec);
-        Assert.Equal(3, s.ConfirmTendanceSec);
+        Assert.Equal(-72, s.EntreeProche);
+        Assert.Equal(-78, s.SortieProche);
+        Assert.Equal(-88, s.Loin);
+        Assert.Equal(8, s.ConfirmLoinSec);
+        Assert.Equal(5, s.ConfirmTendanceSec);
         Assert.Equal(8, s.FenetreSec);
         Assert.Equal(8, s.PerduApresSec);
         Assert.Equal(-1.5, s.PenteTendance);
@@ -84,8 +84,8 @@ public class StorageTests : IDisposable
         Assert.NotNull(new ProximitySettings { ConfirmTendanceSec = 10 }.Validate());
 
         File.WriteAllText(path, "{ pas du json");
-        Assert.Equal(-66, SettingsStore.Load(path).EntreeProche);
-        Assert.Equal(-66, SettingsStore.Load(Path.Combine(_dir, "absent.json")).EntreeProche);
+        Assert.Equal(-72, SettingsStore.Load(path).EntreeProche);
+        Assert.Equal(-72, SettingsStore.Load(Path.Combine(_dir, "absent.json")).EntreeProche);
     }
 
     [Fact]
@@ -109,22 +109,22 @@ public class CalibratorTests
     }
 
     [Fact]
-    public void Calcule_des_seuils_coherents()
+    public void Calcule_des_seuils_coherents_2m_proche_5m_loin()
     {
         var samples = new Dictionary<CalibrationStep, List<double>>
         {
-            [CalibrationStep.Colle] = Around(-45, 3, 60, 1),
-            [CalibrationStep.Assis] = Around(-62, 5, 60, 2),
-            [CalibrationStep.UnMetre] = Around(-78, 4, 60, 3),
-            [CalibrationStep.DeuxMetres] = Around(-88, 4, 60, 4),
+            [CalibrationStep.Colle] = Around(-55, 3, 60, 1),
+            [CalibrationStep.DeuxMetres] = Around(-72, 4, 60, 2),
+            [CalibrationStep.CinqMetres] = Around(-90, 4, 60, 3),
+            [CalibrationStep.DixMetres] = Around(-98, 4, 60, 4),
         };
         var r = Calibrator.Compute(samples, new ProximitySettings());
         Assert.Null(r.Proposed.Validate());
-        Assert.InRange(r.Proposed.EntreeProche, -70, -58);
-        Assert.True(r.Proposed.Loin < r.Proposed.SortieProche);
-        Assert.True(r.Proposed.Loin > -85);
+        Assert.True(r.Proposed.EntreeProche <= -68, "2 m doit rester PROCHE");
+        Assert.True(r.Proposed.Loin <= Calibrator.LoinPrudentMax);
+        Assert.True(r.Proposed.SortieProche - r.Proposed.Loin >= 6);
         Assert.Equal(4, r.Steps.Count);
-        Assert.True(r.Steps[(int)CalibrationStep.Colle].P50 > r.Steps[(int)CalibrationStep.Assis].P50);
+        Assert.True(r.Steps[(int)CalibrationStep.Colle].P50 > r.Steps[(int)CalibrationStep.DeuxMetres].P50);
     }
 
     [Fact]
@@ -132,11 +132,21 @@ public class CalibratorTests
     {
         var samples = new Dictionary<CalibrationStep, List<double>>
         {
-            [CalibrationStep.Assis] = new() { -60, -61 },
+            [CalibrationStep.DeuxMetres] = new() { -70, -71 },
         };
         var r = Calibrator.Compute(samples, new ProximitySettings());
         Assert.Equal(new ProximitySettings().Loin, r.Proposed.Loin);
         Assert.NotEmpty(r.Warnings);
     }
+
+    [Fact]
+    public void Sanitize_remplace_LOIN_moins_71()
+    {
+        var s = new ProximitySettings { EntreeProche = -64, SortieProche = -68, Loin = -71 };
+        Assert.True(s.SanitizeAggressiveThresholds());
+        Assert.True(s.Loin <= Calibrator.LoinPrudentMax);
+        Assert.Null(s.Validate());
+    }
 }
+
 

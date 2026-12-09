@@ -45,7 +45,7 @@ public sealed class WindowsSystemActions : ISystemActions
     {
         SendMessageTimeout(HwndBroadcast, WmSyscommand, new IntPtr(ScMonitorpower), new IntPtr(-1),
             SmtoAbortIfHung, 1000, out _);
-        mouse_event(0x0001, 0, 0, 0, UIntPtr.Zero); // impulsion souris sans deplacement
+        mouse_event(0x0001, 0, 0, 0, UIntPtr.Zero);
     }
 
     public void PreventSleep(bool prevent) =>
@@ -53,19 +53,23 @@ public sealed class WindowsSystemActions : ISystemActions
 }
 
 /// <summary>
-/// Applique les decisions du moteur. SIMULATION par defaut : on journalise ce qui serait fait, sans rien faire.
-/// Garde-fous en mode reel : pas de verrouillage si le telephone n'a jamais ete vu PROCHE,
-/// s'il est PERDU (silence non concluant) ou si le scanner BLE est en erreur.
-/// A appeler depuis un seul thread (le thread UI) : SetThreadExecutionState est lie au thread.
+/// Applique les decisions du moteur. SIMULATION par defaut (jamais persistee).
+/// Garde-fous : doute (non authentifie / PERDU / scanner) = jamais de verrouillage ;
+/// PROCHE stable ≥ 5 s requis avant tout verrouillage ; au plus un verrouillage / 2 min ;
+/// apres un verrouillage, il faut a nouveau un PROCHE stable.
 /// </summary>
 public sealed class ActionController
 {
     public const double AntiRebondSec = 5.0;
+    public const double StableProcheSec = 5.0;
+    public const double MinLockIntervalSec = 120.0;
 
     private readonly ISystemActions _system;
     private readonly Action<string> _log;
     private Decision? _lastDecision;
     private double _lastActionT = double.NegativeInfinity;
+    private double _lastLockT = double.NegativeInfinity;
+    private double? _procheSince;
     private bool _seenClose;
     private bool _blockedLogged;
     private bool _sleepBlocked;
@@ -76,10 +80,9 @@ public sealed class ActionController
         _log = log;
     }
 
-    /// <summary>true = actions reelles ; false (defaut) = simulation.</summary>
+    /// <summary>true = actions reelles ; false (defaut) = simulation. Jamais persiste.</summary>
     public bool RealMode { get; private set; }
 
-    /// <summary>Suspendu (assistant de calibrage) : aucune action.</summary>
     public bool Suspended { get; set; }
 
     public bool SeenClose => _seenClose;
@@ -90,8 +93,8 @@ public sealed class ActionController
     {
         if (real == RealMode) return;
         RealMode = real;
-        // En changeant de mode, on exige de revoir le telephone PROCHE avant tout verrouillage.
         _seenClose = false;
+        _procheSince = null;
         _blockedLogged = false;
         LastBlockReason = null;
         if (!real) ReleaseSleep();
@@ -99,14 +102,13 @@ public sealed class ActionController
     }
 
     /// <summary>Appele a chaque tick avec l'etat courant.</summary>
-    public void Process(EngineSnapshot snap, bool scannerError)
+    public void Process(EngineSnapshot snap, bool scannerError, bool authenticated = true)
     {
         if (Suspended) return;
         var decision = snap.Decision;
         if (snap.Etat == ProximityState.Recherche) return;
 
-        if (decision == Decision.Proche && snap.Etat == ProximityState.Proche) _seenClose = true;
-        double now = snap.Now;
+        TrackStableProche(snap);
 
         if (decision == _lastDecision) return;
 
@@ -115,11 +117,7 @@ public sealed class ActionController
         {
             case Decision.Loin:
             {
-                string? blocked = null;
-                if (!_seenClose) blocked = "telephone jamais vu PROCHE depuis le lancement / le changement de mode";
-                else if (snap.Etat == ProximityState.Perdu) blocked = "telephone PERDU (aucune annonce) : silence non concluant";
-                else if (scannerError) blocked = "scanner BLE en erreur";
-
+                string? blocked = LockBlockReason(snap, scannerError, authenticated);
                 if (blocked is not null)
                 {
                     LastBlockReason = blocked;
@@ -128,20 +126,24 @@ public sealed class ActionController
                         _log($"LOIN detecte mais AUCUNE action : {blocked}");
                         _blockedLogged = true;
                     }
-                    return; // on retentera au prochain tick (le blocage peut disparaitre)
+                    return;
                 }
 
                 _blockedLogged = false;
                 LastBlockReason = null;
                 _log($"etat : {_lastDecision?.ToString() ?? "-"} -> LOIN");
-                if (now - _lastActionT >= AntiRebondSec)
+                if (snap.Now - _lastActionT >= AntiRebondSec)
                 {
                     ReleaseSleep();
                     _log(prefix + "LOIN confirme -> verrouiller la session (LockWorkStation)");
                     if (RealMode) Safe(_system.LockWorkstation);
                     _log(prefix + "LOIN confirme -> eteindre l'ecran");
                     if (RealMode) Safe(_system.MonitorOff);
-                    _lastActionT = now;
+                    _lastActionT = snap.Now;
+                    _lastLockT = snap.Now;
+                    // Exiger a nouveau un PROCHE stable avant tout autre verrouillage.
+                    _seenClose = false;
+                    _procheSince = null;
                 }
                 break;
             }
@@ -155,11 +157,11 @@ public sealed class ActionController
                     Safe(() => _system.PreventSleep(true));
                     _sleepBlocked = true;
                 }
-                if (now - _lastActionT >= AntiRebondSec)
+                if (snap.Now - _lastActionT >= AntiRebondSec)
                 {
                     _log(prefix + "PROCHE -> rallumer l'ecran");
                     if (RealMode) Safe(_system.MonitorOn);
-                    _lastActionT = now;
+                    _lastActionT = snap.Now;
                 }
                 break;
             default:
@@ -171,8 +173,32 @@ public sealed class ActionController
         _lastDecision = decision;
     }
 
-    /// <summary>A appeler a la fermeture : rend la gestion de la veille a Windows.</summary>
     public void Shutdown() => ReleaseSleep();
+
+    private void TrackStableProche(EngineSnapshot snap)
+    {
+        if (snap.Decision == Decision.Proche && snap.Etat == ProximityState.Proche)
+        {
+            _procheSince ??= snap.Now;
+            if (snap.Now - _procheSince.Value >= StableProcheSec)
+                _seenClose = true;
+        }
+        else
+        {
+            _procheSince = null;
+        }
+    }
+
+    private string? LockBlockReason(EngineSnapshot snap, bool scannerError, bool authenticated)
+    {
+        if (!authenticated) return "signal non authentifie (doute) : aucune action";
+        if (!_seenClose) return "telephone pas encore vu PROCHE de facon stable (≥ 5 s) depuis le lancement / le dernier verrouillage";
+        if (snap.Etat == ProximityState.Perdu) return "telephone PERDU (aucune annonce) : silence non concluant";
+        if (scannerError) return "scanner BLE en erreur";
+        if (snap.Now - _lastLockT < MinLockIntervalSec)
+            return $"au plus un verrouillage toutes les {MinLockIntervalSec:0} s (dernier il y a {snap.Now - _lastLockT:0.0} s)";
+        return null;
+    }
 
     private void ReleaseSleep()
     {
