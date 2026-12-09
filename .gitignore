@@ -34,3 +34,7 @@ Thumbs.db
 .vscode/
 __pycache__/
 .venv/
+
+# Exception : sources Seal (noms de fichiers, pas de secrets)
+!windows/ProximitePC.Deverrouillage/Seal/PasswordSealer.cs
+
