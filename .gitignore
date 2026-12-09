@@ -16,6 +16,7 @@ local.properties
 **/bin/
 **/obj/
 **/publish/
+windows/publish-backup-*/
 .gradle/
 .vs/
 *.user
