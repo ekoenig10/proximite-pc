@@ -1,5 +1,11 @@
 # Progression mission 1.2 (locale, rien publié)
 
+## Niveau Arke (brief 15 points, .NET 8 WPF + Kotlin)
+
+| Point | Commit | État |
+|-------|--------|------|
+| P0.1 CI `ci.yml` | *(ce commit)* | Fait — push/PR : gitleaks + `dotnet build/test` + `./gradlew test assembleDebug` ; actions épinglées SHA ; `permissions: contents: read` |
+
 | Partie | Commit | État |
 |--------|--------|------|
 | A — Dédoublonnage | `dbc8ead` | Fait — mesure 60 s : 0,65 auth/s = uniques, 0 doublon (APK 1.2 pas encore installé sur le téléphone de test) |
