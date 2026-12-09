@@ -12,11 +12,10 @@
 
 | Bloc | Commit | État |
 |------|--------|------|
-| Journal Windows (core + wiring) | (ci-dessous) | Fait — Détaillé défaut, async 5×2 Mo, DeviceAnon, filtre/FSM/BLE, tests secrets |
-| Panneau Journal + CSV graphe | (même lot UI) | Fait — pas de troncature, filtres, autoscroll, CSV journal/graphe |
-| Journal Android | (ci-dessous) | Fait — Détaillé, 5×2 Mo async, tick/batterie/BT/émission |
-| Design | (ci-dessous) | Fait — icône 16 px, glyphe centré, bandes neutres, badge SIMULATION |
-| Builds locaux | (journal) | Exe 1.2.3 + APK 1.2.5 ; Desktop exe intact ; rien publié |
+| Journal Windows (core + wiring) | `e8373a3` | Fait — Détaillé défaut, async 5×2 Mo, DeviceAnon, filtre/FSM/BLE, tests secrets |
+| Panneau Journal + design | `bb55ee0` | Fait — pas de troncature, filtres, autoscroll, CSV graphe ; icônes/bandes/badge |
+| Journal Android | `8f362d2` | Fait — Détaillé, 5×2 Mo async, tick/batterie/BT/émission ; versionCode 10205 |
+| Docs / SHA builds | `941920e` | Fait — Exe 1.2.3 + APK 1.2.5 ; Desktop exe intact ; rien publié |
 
 ## Design UI 1.2.1 (interface seule)
 
