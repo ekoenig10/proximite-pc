@@ -258,6 +258,8 @@ class BeaconService : Service() {
         val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "proxkey:maj")
         wl.acquire(3_000)
         try {
+            AppJournal.detailed(this, "cycle service tick · set=${if (set != null) "actif" else "null"} · majCount=$majCount")
+            logBatterie()
             val s = set
             if (s == null) {
                 demarrerEmission()
@@ -267,14 +269,27 @@ class BeaconService : Service() {
                     // Basculer sans trou : mise à jour in-place du set existant
                     s.setAdvertisingData(d)
                     s.setScanResponseData(d)
+                    AppJournal.detailed(this, "émission / renouvellement compteur=$compteurEmis keyIdprésent=${KeyVault.hasKey(this)}")
                 } catch (e: SecurityException) {
                     etat = "permission Bluetooth manquante"
+                    AppJournal.info(this, "tick SecurityException : permission Bluetooth")
                 }
             }
         } finally {
             if (wl.isHeld) wl.release()
         }
         planifierTick()
+    }
+
+    private fun logBatterie() {
+        try {
+            val sticky = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val pct = if (level >= 0 && scale > 0) (100 * level / scale) else -1
+            val status = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+            AppJournal.detailed(this, "batterie=$pct% status=$status")
+        } catch (_: Exception) { /* optionnel */ }
     }
 
     private fun alarmeIntent(): PendingIntent = PendingIntent.getBroadcast(

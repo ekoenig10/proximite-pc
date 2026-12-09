@@ -95,6 +95,7 @@ class MainActivity : Activity() {
                 swOn.isChecked = false; return@setOnCheckedChangeListener
             }
             if (on && !permissionsOk()) { demanderPermissions(); swOn.isChecked = false; return@setOnCheckedChangeListener }
+            AppJournal.info(this, if (on) "démarrage émission demandé (UI)" else "arrêt émission demandé (UI)")
             BeaconService.setEnabled(this, on)
             if (on) {
                 BeaconService.start(this)
@@ -123,11 +124,11 @@ class MainActivity : Activity() {
         bSource.setOnClickListener { saisirSourceMaj() }
         bJournal.setOnClickListener { afficherJournal() }
         bJournalNiv.setOnClickListener {
-            val niveaux = arrayOf("info", "debug")
-            val cur = if (AppJournal.level(this) == AppJournal.Level.DEBUG) 1 else 0
+            val niveaux = arrayOf("info", "détaillé")
+            val cur = if (AppJournal.level(this) == AppJournal.Level.DETAILED) 1 else 0
             AlertDialog.Builder(this).setTitle("Niveau du journal")
                 .setSingleChoiceItems(niveaux, cur) { d, i ->
-                    AppJournal.setLevel(this, if (i == 1) AppJournal.Level.DEBUG else AppJournal.Level.INFO)
+                    AppJournal.setLevel(this, if (i == 1) AppJournal.Level.DETAILED else AppJournal.Level.INFO)
                     rafraichirNivJournal(); d.dismiss()
                 }.setNegativeButton("Annuler", null).show()
         }
@@ -146,6 +147,7 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setTitle("Oublier la clé ?")
                 .setMessage("Le PC ne reconnaîtra plus ce téléphone jusqu'à un nouvel appairage.")
                 .setPositiveButton("Oublier") { _, _ ->
+                    AppJournal.info(this, "clé oubliée · clé absente")
                     BeaconService.setEnabled(this, false); BeaconService.stop(this); KeyVault.clear(this); maj()
                 }.setNegativeButton("Annuler", null).show()
         }
@@ -301,10 +303,15 @@ class MainActivity : Activity() {
 
     private fun appairer(texte: String) {
         val raw = KeyVault.parsePairing(texte)
-        if (raw == null) { Toast.makeText(this, "QR code ou clé non reconnus", Toast.LENGTH_LONG).show(); return }
+        if (raw == null) {
+            AppJournal.info(this, "appairage échoué : QR/clé non reconnus")
+            Toast.makeText(this, "QR code ou clé non reconnus", Toast.LENGTH_LONG).show(); return
+        }
         BeaconService.stop(this)
         KeyVault.store(this, raw) // efface le tableau apres import
-        Toast.makeText(this, "Appairé (clé ${KeyVault.keyIdHex(this)})", Toast.LENGTH_LONG).show()
+        val kid = KeyVault.keyIdHex(this)
+        AppJournal.info(this, "appairage OK · clé présente keyId=$kid")
+        Toast.makeText(this, "Appairé (clé $kid)", Toast.LENGTH_LONG).show()
         if (permissionsOk()) { BeaconService.setEnabled(this, true); BeaconService.start(this) } else demanderPermissions()
         maj()
     }

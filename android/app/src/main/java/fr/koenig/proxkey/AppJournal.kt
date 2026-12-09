@@ -5,31 +5,41 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Journal local borné (stockage privé). Niveaux info/debug ; rotation ~5 × 256 Ko.
- * Jamais la clé ni le tag HMAC.
+ * Journal local borné (stockage privé). Niveaux info/détaillé ; écriture asynchrone ;
+ * rotation 5 × 2 Mo. Jamais la clé ni le tag HMAC.
  */
 object AppJournal {
-    enum class Level { INFO, DEBUG }
+    enum class Level { INFO, DETAILED }
 
     private const val DIR = "journaux"
     private const val PREFIX = "proxkey"
-    private const val MAX_BYTES = 256_000L
+    private const val MAX_BYTES = 2_000_000L
     private const val MAX_FILES = 5
-    private const val PREF_LEVEL = "journal_niveau" // 0=info, 1=debug
+    private const val PREF_LEVEL = "journal_niveau" // 0=info, 1=détaillé (ex-debug)
 
-    @Volatile private var minLevel: Level = Level.INFO
+    @Volatile private var minLevel: Level = Level.DETAILED
+    private val queue = LinkedBlockingQueue<Pair<Context, String>>(50_000)
+    private val started = AtomicBoolean(false)
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "AppJournal").apply { isDaemon = true }
+    }
 
     fun init(ctx: Context) {
-        val n = ctx.getSharedPreferences(BeaconService.PREFS, Context.MODE_PRIVATE).getInt(PREF_LEVEL, 0)
-        minLevel = if (n >= 1) Level.DEBUG else Level.INFO
+        val n = ctx.getSharedPreferences(BeaconService.PREFS, Context.MODE_PRIVATE).getInt(PREF_LEVEL, 1)
+        minLevel = if (n >= 1) Level.DETAILED else Level.INFO
+        ensureWriter()
     }
 
     fun setLevel(ctx: Context, level: Level) {
         minLevel = level
         ctx.getSharedPreferences(BeaconService.PREFS, Context.MODE_PRIVATE)
-            .edit().putInt(PREF_LEVEL, if (level == Level.DEBUG) 1 else 0).apply()
+            .edit().putInt(PREF_LEVEL, if (level == Level.DETAILED) 1 else 0).apply()
         info(ctx, "niveau journal : ${level.name.lowercase()}")
     }
 
@@ -43,14 +53,44 @@ object AppJournal {
     fun currentFile(ctx: Context): File = File(dir(ctx), "$PREFIX.log")
 
     fun info(ctx: Context, msg: String) = write(ctx, Level.INFO, msg)
-    fun debug(ctx: Context, msg: String) = write(ctx, Level.DEBUG, msg)
+    fun detailed(ctx: Context, msg: String) = write(ctx, Level.DETAILED, msg)
+    /** Alias historique. */
+    fun debug(ctx: Context, msg: String) = detailed(ctx, msg)
 
-    @Synchronized
     fun write(ctx: Context, level: Level, raw: String) {
-        if (level == Level.DEBUG && minLevel != Level.DEBUG) return
+        if (level == Level.DETAILED && minLevel == Level.INFO) return
         val msg = if (looksLikeSecret(raw)) "[message omis : contenu suspecté secret]" else raw
         val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
-        val line = "$ts  [${level.name.lowercase()}]  $msg\n"
+        val line = "$ts  [${levelName(level)}]  $msg\n"
+        ensureWriter()
+        val app = ctx.applicationContext
+        if (!queue.offer(app to line)) {
+            // File pleine : attendre brièvement plutôt que perdre
+            try { queue.offer(app to line, 2, TimeUnit.SECONDS) } catch (_: Exception) {}
+        }
+    }
+
+    private fun levelName(level: Level) = when (level) {
+        Level.INFO -> "info"
+        Level.DETAILED -> "detaille"
+    }
+
+    private fun ensureWriter() {
+        if (!started.compareAndSet(false, true)) return
+        executor.execute {
+            while (true) {
+                try {
+                    val (ctx, line) = queue.take()
+                    appendSync(ctx, line)
+                } catch (_: InterruptedException) {
+                    break
+                } catch (_: Exception) { /* jamais planter */ }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun appendSync(ctx: Context, line: String) {
         try {
             val f = currentFile(ctx)
             rotateIfNeeded(ctx, f)
@@ -59,6 +99,7 @@ object AppJournal {
     }
 
     fun readTail(ctx: Context, maxChars: Int = 12_000): String {
+        flushQuiet()
         val files = listFilesNewestFirst(ctx)
         if (files.isEmpty()) return "(journal vide)"
         val sb = StringBuilder()
@@ -70,9 +111,18 @@ object AppJournal {
     }
 
     fun exportFile(ctx: Context): File {
+        flushQuiet()
         val out = File(ctx.cacheDir, "proximite-pc-journal-${System.currentTimeMillis()}.txt")
         out.writeText(readTail(ctx, 500_000), Charsets.UTF_8)
         return out
+    }
+
+    private fun flushQuiet() {
+        // Attendre que la file se vide (best-effort)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (queue.isNotEmpty() && System.nanoTime() < deadline) {
+            try { Thread.sleep(20) } catch (_: Exception) { break }
+        }
     }
 
     fun listFilesNewestFirst(ctx: Context): List<File> {
