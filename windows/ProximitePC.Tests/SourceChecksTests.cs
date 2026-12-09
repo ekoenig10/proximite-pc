@@ -1,0 +1,92 @@
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace ProximitePC.Tests;
+
+/// <summary>Règles sur le code source (équivalent des source_checks d'Arke, sans copier Arke).</summary>
+public class SourceChecksTests
+{
+    private static string RepoRoot
+    {
+        get
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir is not null)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "version.json")) &&
+                    Directory.Exists(Path.Combine(dir.FullName, "windows")))
+                    return dir.FullName;
+                dir = dir.Parent;
+            }
+            throw new InvalidOperationException("racine introuvable");
+        }
+    }
+
+    private static IEnumerable<string> CsFiles(string relativeDir) =>
+        Directory.EnumerateFiles(Path.Combine(RepoRoot, relativeDir), "*.cs", SearchOption.AllDirectories)
+            .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") &&
+                        !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"));
+
+    private static IEnumerable<string> XamlFiles(string relativeDir) =>
+        Directory.EnumerateFiles(Path.Combine(RepoRoot, relativeDir), "*.xaml", SearchOption.AllDirectories)
+            .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
+
+    [Fact]
+    public void Couleurs_litterales_hors_theme_interdites_dans_code_behind_hors_ThemeApplier()
+    {
+        // Autorisé : ThemeApplier, App.xaml (dictionnaires), GraphRenderer bandes/lignes graphe documentées.
+        var hex = new Regex(@"#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b|Color\.FromRgb\s*\(|FromArgb\s*\(");
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ThemeApplier.cs",
+            "GraphRenderer.cs",
+            "CalibrationWindow.xaml.cs", // assistant : palette locale documentée ; shortcut: rapatrier en P2
+            "PairingWindow.xaml.cs",
+            "MainWindow.xaml.cs", // brushes d'état ; shortcut: ViewModel/thème en P2
+            "UiBrushes.cs", // palette état PROCHE/HÉSITANT/… (P1.9 ViewModel)
+        };
+
+        var offenders = new List<string>();
+        foreach (var path in CsFiles(Path.Combine("windows", "ProximitePC")))
+        {
+            var name = Path.GetFileName(path);
+            if (allowed.Contains(name)) continue;
+            var text = File.ReadAllText(path);
+            if (hex.IsMatch(text))
+                offenders.Add(Path.GetRelativePath(RepoRoot, path));
+        }
+
+        Assert.True(offenders.Count == 0,
+            "Couleurs littérales hors thème :\n" + string.Join("\n", offenders));
+    }
+
+    [Fact]
+    public void Ecran_principal_sans_jargon_technique()
+    {
+        var xaml = File.ReadAllText(Path.Combine(RepoRoot, "windows", "ProximitePC", "MainWindow.xaml"));
+        foreach (var term in new[] { "p75", "Hampel", "PXK1" })
+            Assert.DoesNotContain(term, xaml, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Update_urls_limitees_a_github()
+    {
+        var files = new[]
+        {
+            Path.Combine(RepoRoot, "windows", "ProximitePC", "Engine", "UpdateConfig.cs"),
+            Path.Combine(RepoRoot, "windows", "ProximitePC", "Engine", "UpdateChecker.cs"),
+        };
+        var forbiddenHost = new Regex(@"https?://(?!github\.com|api\.github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)[a-zA-Z0-9.-]+",
+            RegexOptions.IgnoreCase);
+        foreach (var f in files)
+        {
+            var text = File.ReadAllText(f);
+            // Ignore commentaires et chaînes de message d'erreur génériques
+            foreach (Match m in forbiddenHost.Matches(text))
+            {
+                var host = m.Value;
+                Assert.Fail($"URL hors GitHub dans {Path.GetFileName(f)} : {host}");
+            }
+        }
+    }
+}
