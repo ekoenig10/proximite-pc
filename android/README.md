@@ -23,11 +23,12 @@
 
 ### Source des mises à jour
 Renseigner `UpdateConfig.GITHUB_OWNER` et `UpdateConfig.GITHUB_REPO` dans `UpdateChecker.kt` : l'URL utilisée est alors
-`https://github.com/OWNER/REPO/releases/latest/download/version.json`. Vides : « source non configurée », sauf URL https
-saisie dans l'appli (bouton « Source des mises à jour »). Format de `version.json` :
+`https://github.com/OWNER/REPO/releases/latest/download/version.json`. Vides : « Compte GitHub non configuré »
+(champ pour saisir le compte). Une URL personnalisée reste possible si elle pointe vers un hôte GitHub autorisé
+(`github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`). Format de `version.json` :
 
 ```json
-{"versionCode":2,"versionName":"1.1","apkUrl":"https://…/ProximitePC-1.1.apk","sha256":"<64 hex>","notes":"…"}
+{"versionCode":10204,"versionName":"1.2.4","apkUrl":"https://github.com/OWNER/proximite-pc/releases/latest/download/ProximitePC.apk","sha256":"<64 hex>","notes":"…"}
 ```
 L'APK n'est installée que si `versionCode` est supérieur à celui installé et si son SHA-256 correspond.
 Les mises à jour doivent être signées avec le même keystore que l'APK installée.

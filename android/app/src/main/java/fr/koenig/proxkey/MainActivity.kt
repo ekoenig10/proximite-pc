@@ -203,14 +203,18 @@ class MainActivity : Activity() {
 
     private fun verifierMisesAJour() {
         if (UpdateConfig.urlEffective(this) == null) {
-            Toast.makeText(this, "Source de mise à jour non configurée", Toast.LENGTH_LONG).show(); return
+            Toast.makeText(this, "Compte GitHub non configuré", Toast.LENGTH_LONG).show()
+            saisirCompteGithub()
+            return
         }
         Toast.makeText(this, "Vérification en cours…", Toast.LENGTH_SHORT).show()
         UpdateChecker.verifier(this) { r ->
             if (isFinishing || isDestroyed) return@verifier
             when (r) {
-                is UpdateResult.SourceNonConfiguree ->
-                    Toast.makeText(this, "Source de mise à jour non configurée", Toast.LENGTH_LONG).show()
+                is UpdateResult.SourceNonConfiguree -> {
+                    Toast.makeText(this, "Compte GitHub non configuré", Toast.LENGTH_LONG).show()
+                    saisirCompteGithub()
+                }
                 is UpdateResult.AJour ->
                     Toast.makeText(this, "Déjà à jour (version ${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
                 is UpdateResult.Erreur ->
@@ -247,29 +251,52 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun saisirCompteGithub() {
+        val e = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText(UpdateConfig.ownerEffectif(this@MainActivity))
+            hint = "compte-github"
+        }
+        AlertDialog.Builder(this).setTitle("Compte GitHub")
+            .setMessage("Compte GitHub non configuré. Indiquez le compte qui publie les Releases (dépôt ${UpdateConfig.GITHUB_REPO}).")
+            .setView(e)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val owner = e.text.toString().trim()
+                if (owner.isEmpty() || owner.contains('/') || owner.contains(' ') || owner.contains(':')) {
+                    Toast.makeText(this, "Nom de compte invalide", Toast.LENGTH_LONG).show()
+                } else {
+                    UpdateConfig.setGithub(this, owner, UpdateConfig.repoEffectif(this))
+                    Toast.makeText(this, "Compte GitHub enregistré", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
     private fun saisirSourceMaj() {
+        if (UpdateConfig.urlEffective(this) == null) {
+            saisirCompteGithub()
+            return
+        }
         val e = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setText(UpdateConfig.urlPersonnalisee(this@MainActivity))
-            hint = UpdateConfig.urlParDefaut(this@MainActivity) ?: "https://…/version.json"
+            hint = UpdateConfig.urlParDefaut(this@MainActivity) ?: "https://github.com/…/version.json"
         }
         AlertDialog.Builder(this).setTitle("Source des mises à jour")
-            .setMessage(
-                if (UpdateConfig.urlEffective(this@MainActivity) == null)
-                    "Source non configurée. Saisir l'URL https de version.json (GitHub Releases ou Drive)."
-                else "Laisser vide pour utiliser GitHub / le repli Drive configuré."
-            )
+            .setMessage("Laisser vide pour utiliser GitHub Releases. URL personnalisée : HTTPS vers github.com / objects.githubusercontent.com / release-assets.githubusercontent.com uniquement.")
             .setView(e)
             .setPositiveButton("Enregistrer") { _, _ ->
                 val v = e.text.toString().trim()
-                if (v.isNotEmpty() && !v.startsWith("https://")) {
-                    Toast.makeText(this, "URL https requise", Toast.LENGTH_LONG).show()
+                if (v.isNotEmpty() && !UpdateConfig.urlAutorisee(v)) {
+                    Toast.makeText(this, "URL GitHub HTTPS requise", Toast.LENGTH_LONG).show()
                 } else {
                     UpdateConfig.setUrlPersonnalisee(this, v)
                     Toast.makeText(this, "Source enregistrée", Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("Annuler", null).show()
+            .setNegativeButton("Annuler", null)
+            .setNeutralButton("Compte") { _, _ -> saisirCompteGithub() }
+            .show()
     }
 
     private fun appairer(texte: String) {

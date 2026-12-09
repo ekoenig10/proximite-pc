@@ -14,21 +14,25 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Source des mises a jour. Renseigner GITHUB_OWNER et GITHUB_REPO pour activer la verification
+ * Source des mises a jour : GitHub Releases uniquement.
+ * Renseigner GITHUB_OWNER et GITHUB_REPO pour activer la verification
  * (URL par defaut : https://github.com/OWNER/REPO/releases/latest/download/version.json).
- * Une URL personnalisee peut aussi etre saisie dans l'appli (SharedPreferences).
+ * Une URL personnalisee peut aussi etre saisie dans l'appli (SharedPreferences),
+ * toujours sur un hote autorise.
  */
 object UpdateConfig {
-    /** Compte GitHub (paramètre unique, vide = repli Drive / URL perso). */
+    /** Compte GitHub (paramètre unique, vide = source non configurée). */
     const val GITHUB_OWNER = ""
     /** Dépôt GitHub (surchargeable via préférences). */
     const val GITHUB_REPO = "proximite-pc"
 
-    /**
-     * Repli Drive tant que rien n'est publié sur GitHub : pointer vers un version.json hébergé
-     * (mis à jour par le pilote). Vide = aucune source automatique.
-     */
-    const val FALLBACK_VERSION_JSON_URL = ""
+    /** Hôtes HTTPS autorisés pour version.json, APK et redirections. */
+    val HOTES_AUTORISES = setOf(
+        "github.com",
+        "api.github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    )
 
     private const val PREFS = "pxk_update"
     private const val CLE_URL = "version_json_url"
@@ -60,12 +64,11 @@ object UpdateConfig {
         return "https://github.com/$owner/$repo/releases/latest/download/version.json"
     }
 
-    /** URL personnalisee (prefs) → GitHub → repli Drive. */
+    /** URL personnalisee (prefs) → GitHub Releases. */
     fun urlEffective(ctx: Context): String? {
         val perso = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_URL, null)?.trim()
         if (!perso.isNullOrEmpty()) return perso
-        urlParDefaut(ctx)?.let { return it }
-        return FALLBACK_VERSION_JSON_URL.trim().ifEmpty { null }
+        return urlParDefaut(ctx)
     }
 
     fun urlPersonnalisee(ctx: Context): String =
@@ -73,6 +76,22 @@ object UpdateConfig {
 
     fun setUrlPersonnalisee(ctx: Context, url: String) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(CLE_URL, url.trim()).apply()
+    }
+
+    fun hoteAutorise(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        val h = host.trim().trimEnd('.').lowercase()
+        return HOTES_AUTORISES.any { it.equals(h, ignoreCase = true) }
+    }
+
+    fun urlAutorisee(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        return try {
+            val u = URL(url.trim())
+            u.protocol.equals("https", ignoreCase = true) && hoteAutorise(u.host)
+        } catch (_: Exception) {
+            false
+        }
     }
 }
 
@@ -146,9 +165,10 @@ object UpdateChecker {
     }
 
     private fun ouvrir(url: String): HttpURLConnection {
+        if (!UpdateConfig.urlAutorisee(url))
+            throw SecurityException("URL refusée : HTTPS GitHub (github.com / objects.githubusercontent.com / release-assets.githubusercontent.com) requis")
         val u = URL(url)
-        if (u.protocol != "https") throw IllegalArgumentException("URL non sécurisée (https requis)")
-        // Ne pas suivre automatiquement : chaque saut doit rester en https (anti open-redirect → http).
+        // Ne pas suivre automatiquement : chaque saut doit rester en https + hote autorise.
         return (u.openConnection() as HttpURLConnection).apply {
             connectTimeout = TIMEOUT_CONNEXION_MS
             readTimeout = TIMEOUT_LECTURE_MS
@@ -160,7 +180,7 @@ object UpdateChecker {
         }
     }
 
-    /** Suit jusqu'à 5 redirections HTTPS uniquement. */
+    /** Suit jusqu'à 5 redirections HTTPS vers des hôtes autorisés uniquement. */
     private fun ouvrirAvecRedirections(url: String): HttpURLConnection {
         var current = url
         repeat(5) {
@@ -171,8 +191,11 @@ object UpdateChecker {
                 c.disconnect()
                 if (!next.startsWith("https://", ignoreCase = true))
                     throw SecurityException("Redirection hors HTTPS refusée")
-                current = if (next.startsWith("https://", ignoreCase = true)) next
+                val absolute = if (next.startsWith("https://", ignoreCase = true)) next
                 else throw SecurityException("Redirection invalide")
+                if (!UpdateConfig.urlAutorisee(absolute))
+                    throw SecurityException("Redirection vers un hôte non autorisé")
+                current = absolute
             } else {
                 return c
             }
@@ -195,7 +218,7 @@ object UpdateChecker {
                 notes = j.optString("notes", ""),
             )
             if (!Regex("[0-9a-f]{64}").matches(info.sha256)) throw IllegalStateException("sha256 invalide dans version.json")
-            if (!info.apkUrl.startsWith("https://")) throw IllegalStateException("apkUrl doit être en https")
+            if (!UpdateConfig.urlAutorisee(info.apkUrl)) throw IllegalStateException("apkUrl hors hôtes GitHub autorisés")
             return info
         } finally {
             c.disconnect()
@@ -289,7 +312,7 @@ object UpdateChecker {
         val session = pi.openSession(id)
         try {
             session.openWrite(NOM_APK, 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
+                apk.inputStream.use { it.copyTo(out) }
                 session.fsync(out)
             }
             val intent = Intent(ctx, InstallResultReceiver::class.java).setPackage(ctx.packageName)
