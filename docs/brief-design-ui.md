@@ -33,6 +33,6 @@ Verdict de départ : pas « IA marketing », mais « dashboard sombre génériqu
 - Captures de la fenêtre seule (DwmGetWindowAttribute + PrintWindow, jamais l'écran) des 4 états (PROCHE, HÉSITANT, LOIN, PERDU) en clair et en sombre, à 1024×640 et en plein écran.
 - Aucun libellé de graphe qui se chevauche (vérifier à 1024×640).
 - Planche d'icônes 16/20/32/48/256 sur fond clair et sombre.
-- Tout dans un dossier `captures-design` (à côté de `docs`/dans `C:\Users\e.koenig\Desktop\Outils\ble-proximite\`), chemins listés dans le journal de tâche.
+- Tout dans un dossier `captures-design` (hors dépôt, à côté de l’espace de travail local), chemins listés dans le journal de tâche.
 - Tests existants re-lancés ; aucun test moteur modifié ; version exe 1.2.1 (APK inchangé sauf icônes : si les icônes Android changent, APK 1.2.1 / versionCode 10201, même keystore, SHA-256 noté, **sans** rien envoyer en ligne).
 - Contraintes inchangées : pas de mode réel, pas de publication GitHub, pas de secret, ne pas fermer la fenêtre NPU, ne pas tuer de processus Cursor.

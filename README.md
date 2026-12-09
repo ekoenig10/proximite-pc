@@ -1,6 +1,6 @@
 # Proximité PC
 
-Outil personnel pour **verrouiller mon PC Windows** quand je m’éloigne avec mon téléphone (Samsung Galaxy S24 FE), via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
+Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
 
 Licence MIT — © 2026 Enzo Koenig. Version courante : **1.3.0** (exe, APK et `version.json` alignés).
 

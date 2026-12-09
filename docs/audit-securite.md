@@ -42,7 +42,7 @@
 
 | ID | Description | Impact | Statut |
 |---|---|---|---|
-| B1 | Entropie DPAPI en clair dans le binaire (`PXK1-ble-proximite-FICE26V`) | Facilite Unprotect **seulement** sous le même compte Windows | **Info / design** (compatible scripts Python). |
+| B1 | Entropie DPAPI en clair dans le binaire (`PXK1-ble-proximite-FICE26V`, constante historique volontairement inchangée — migration requise si renommée) | Facilite Unprotect **seulement** sous le même compte Windows | **Info / design** (compatible scripts Python). |
 | B2 | Journal debug (si activé) : RSSI + compteur + keyId | Fuite d’infos non secrètes ; utile au calibrage | **OK** — filtre anti-secret (≥ 20 hex / `PXK1:`). |
 | B3 | Mentions de noms de secrets Actions dans l’historique git (`ANDROID_KEYSTORE_*`) | Pas de valeurs | **Info** — pas de rotation nécessaire. |
 

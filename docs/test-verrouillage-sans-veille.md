@@ -2,7 +2,7 @@
 
 ## Contexte
 
-Sur FICE26V (veille moderne S0 uniquement), l’ancienne commande MonitorPower (`WM_SYSCOMMAND` / `0xF170` = 2) déclenchait un événement Kernel-Power **506** et mettait tout le PC en veille → le scan BLE s’arrêtait.
+Sur un PC Windows en veille moderne S0 uniquement, l’ancienne commande MonitorPower (`WM_SYSCOMMAND` / `0xF170` = 2) déclenchait un événement Kernel-Power **506** et mettait tout le PC en veille → le scan BLE s’arrêtait.
 
 Depuis 1.3.1, au LOIN l’appli appelle **uniquement** `LockWorkStation`. Windows éteint l’écran selon ses propres délais d’alimentation (ne pas les modifier pour ce test).
 

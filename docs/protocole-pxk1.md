@@ -22,5 +22,5 @@ iBeacon Home Assistant (UUID `479445d9-c118-4622-a8e7-fe02951000a8`, major 100, 
 
 - Clé 32 octets aléatoires
 - QR : `PXK1:<base64url sans padding>`
-- PC : DPAPI CurrentUser, entropie `PXK1-ble-proximite-FICE26V`, fichier `%APPDATA%\ble-proximite\cle-telephone.dpapi`
+- PC : DPAPI CurrentUser, entropie fixe historique `PXK1-ble-proximite-FICE26V` (ne pas renommer sans migration Unprotect), fichier `%APPDATA%\ble-proximite\cle-telephone.dpapi`
 - Téléphone : Android Keystore (non exportable)

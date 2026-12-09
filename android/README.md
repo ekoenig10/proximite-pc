@@ -1,7 +1,7 @@
 # Proximité PC (appli Android maison)
 
-Émet en continu, depuis le Galaxy S24 FE, une annonce BLE chiffrée que FICE26V vérifie
-(`proximite_core.py`, classe `VerifPXK`).
+Émet en continu, depuis le téléphone Android, une annonce BLE chiffrée que l’exe Windows vérifie
+(protocole PXK1).
 
 ## Version 1.2.0 (versionCode 10200)
 - **Émission plus dense** : défaut **INTERVAL_LOW (~100 ms)** + **TX_HIGH** (migration auto depuis le défaut 1.1 à 250 ms ;
