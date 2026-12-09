@@ -91,14 +91,20 @@ Aucun remote, aucun push.
 
 | Bloc | Commit | État |
 |------|--------|------|
-| B — Actions (Lock seul, hold scan, réveil) | (ci-dessous) | Fait — plus de MonitorPower ; PowerRequest System+Execution en mode réel ; tests source |
-| A — Moteur anti-faux-LOIN | (ci-dessous) | Fait — trou ≠ LOIN ; ≥6 / 4,5 s ; garde PROCHE 60 s ; retour 1 annonce ; rejeux |
-| Version / publish | (ci-dessous) | Exe **1.3.1** dans `windows/publish` ; Desktop non touché ; rien publié |
+| B — Actions (Lock seul, hold scan, réveil) | `490de01` | Fait — plus de MonitorPower ; PowerRequest System+Execution en mode réel ; tests source |
+| A — Moteur anti-faux-LOIN | `5d1d786` | Fait — trou ≠ LOIN ; ≥6 / 4,5 s ; garde PROCHE 60 s ; retour 1 annonce ; rejeux |
+| Version / publish | (ce commit) | Exe **1.3.1** dans `windows/publish` ; Desktop non touché ; rien publié |
 
 ### Build 1.3.1
 
 | Artefact | Version | SHA-256 | Notes |
 |----------|---------|---------|-------|
-| `windows/publish/ProximitePC.exe` | 1.3.1 | (voir version.json `exeSha256`) | backup `windows/publish-backup-1.3.0-*` ; **pas** touché `Desktop\ProximitePC.exe` |
+| `windows/publish/ProximitePC.exe` | 1.3.1 | `1A4DCC80E7E0878D02A6FEFC720C79B221A6222F136F0A49E37244521479E3B0` | backup `windows/publish-backup-1.3.0-*` ; **pas** touché `Desktop\ProximitePC.exe` |
 
 Preuve manuelle veille : `docs/test-verrouillage-sans-veille.md` + `tools/test-verrou-sans-sommeil.ps1` — **ne pas lancer** si l’utilisateur est présent.
+
+## Pr�paration release 1.3.1 (v�rifs, aucune publication)
+
+| Bloc | Commit | �tat |
+|------|--------|------|
+| 1 � M�nage progression + gitignore publish-backup | (ci-dessous) | En cours |
