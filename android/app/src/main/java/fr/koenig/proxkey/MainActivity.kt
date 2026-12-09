@@ -56,20 +56,27 @@ class MainActivity : Activity() {
         tEtat = TextView(this).apply { textSize = 24f; setTypeface(typeface, Typeface.BOLD) }
         tDetail = TextView(this).apply { textSize = 15f; setPadding(0, pad / 2, 0, pad) }
         swOn = Switch(this).apply { text = "Émission du signal"; textSize = 18f }
+        BeaconService.migrerPrefsSiBesoin(this)
         bIntervalle = Button(this)
         bTx = Button(this)
         val bScan = Button(this).apply { text = "Appairer : scanner le QR code du PC" }
         val bManuel = Button(this).apply { text = "Appairer : saisir la clé à la main" }
-        bBatterie = Button(this).apply { text = "Autoriser en arrière-plan (batterie)" }
+        bBatterie = Button(this).apply {
+            text = "Autoriser en arrière-plan (batterie — obligatoire)"
+            textSize = 16f
+        }
         val bOublier = Button(this).apply { text = "Oublier la clé" }
         val bMaj = Button(this).apply { text = "Vérifier les mises à jour" }
         val bSource = Button(this).apply { text = "Source des mises à jour (URL version.json)" }
         val info = TextView(this).apply {
             textSize = 13f; setPadding(0, pad, 0, 0)
-            text = "Internet : uniquement pour les mises à jour, à la demande (aucune télémétrie). " +
-                "La clé est rangée dans le coffre Android (Keystore) et n'est jamais affichée."
+            text = "v${BuildConfig.VERSION_NAME} — émission ~100 ms / TX HIGH par défaut. " +
+                "Internet : uniquement pour les mises à jour, à la demande (aucune télémétrie). " +
+                "La clé est rangée dans le coffre Android (Keystore) et n'est jamais affichée. " +
+                "Sans exemption batterie Samsung, l'émission est souvent limitée à ~1 annonce/s."
         }
-        listOf(tEtat, tDetail, swOn, bIntervalle, bTx, bScan, bManuel, bBatterie, bOublier, bMaj, bSource, info).forEach { col.addView(it) }
+        // Batterie en évidence juste sous le switch d'émission
+        listOf(tEtat, tDetail, swOn, bBatterie, bIntervalle, bTx, bScan, bManuel, bOublier, bMaj, bSource, info).forEach { col.addView(it) }
         setContentView(ScrollView(this).apply { addView(col) })
 
         swOn.setOnCheckedChangeListener { _, on ->
@@ -80,13 +87,19 @@ class MainActivity : Activity() {
             }
             if (on && !permissionsOk()) { demanderPermissions(); swOn.isChecked = false; return@setOnCheckedChangeListener }
             BeaconService.setEnabled(this, on)
-            if (on) BeaconService.start(this) else BeaconService.stop(this)
+            if (on) {
+                BeaconService.start(this)
+                if (!exclusionBatterie()) {
+                    Toast.makeText(this, "Autorisez l'arrière-plan batterie pour un débit stable", Toast.LENGTH_LONG).show()
+                    h.postDelayed({ demanderExclusionBatterie() }, 600)
+                }
+            } else BeaconService.stop(this)
         }
         bIntervalle.setOnClickListener {
             val valeurs = BeaconService.INTERVALLES_MS
-            val libelles = arrayOf("100 ms (réactif, plus de batterie)", "250 ms (défaut)", "1 s (économie)")
+            val libelles = arrayOf("100 ms (défaut, réactif)", "250 ms", "1 s (économie)")
             AlertDialog.Builder(this).setTitle("Intervalle d'émission")
-                .setSingleChoiceItems(libelles, valeurs.indexOf(BeaconService.intervalleMs(this))) { d, i ->
+                .setSingleChoiceItems(libelles, valeurs.indexOf(BeaconService.intervalleMs(this)).coerceAtLeast(0)) { d, i ->
                     BeaconService.setIntervalleMs(this, valeurs[i]); d.dismiss(); redemarrerEmission(); maj()
                 }.setNegativeButton("Annuler", null).show()
         }
@@ -118,6 +131,12 @@ class MainActivity : Activity() {
                 }.setNegativeButton("Annuler", null).show()
         }
         demanderPermissions()
+        // Au premier lancement 1.2 : rappeler l'exemption batterie si l'émission est déjà active
+        if (BeaconService.isEnabled(this) && !exclusionBatterie()) {
+            h.postDelayed({
+                if (!isFinishing && !exclusionBatterie()) demanderExclusionBatterie()
+            }, 1200)
+        }
     }
 
     override fun onResume() { super.onResume(); h.post(rafraichir) }
@@ -290,6 +309,9 @@ class MainActivity : Activity() {
         if (swOn.isChecked != BeaconService.isEnabled(this)) swOn.isChecked = BeaconService.isEnabled(this)
         bIntervalle.text = "Intervalle d'émission : ${BeaconService.libelleIntervalle(BeaconService.intervalleMs(this))}"
         bTx.text = "Puissance TX : ${BeaconService.libelleTx(BeaconService.txNiveau(this))}"
-        bBatterie.text = if (exclusionBatterie()) "Arrière-plan autorisé (réglages)" else "Autoriser en arrière-plan (batterie)"
+        bBatterie.text = if (exclusionBatterie())
+            "Arrière-plan batterie : OK (ouvrir les réglages)"
+        else
+            "Autoriser en arrière-plan (batterie — obligatoire)"
     }
 }

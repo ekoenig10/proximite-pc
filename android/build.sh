@@ -20,9 +20,10 @@ PXK_KS_PASS="$(cat keystore/keystore.pass)"; export PXK_KS_PASS
 gradle --no-daemon -q assembleRelease
 unset PXK_KS_PASS
 APK="app/build/outputs/apk/release/app-release.apk"
-mkdir -p sortie && cp "$APK" sortie/ProximitePC-1.1.apk
+OUT_NAME="${PXK_APK_NAME:-ProximitePC-1.2.0.apk}"
+mkdir -p sortie && cp "$APK" "sortie/$OUT_NAME"
 BT="$ANDROID_HOME/build-tools/34.0.0"
-"$BT/apksigner" verify --print-certs sortie/ProximitePC-1.1.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
-"$BT/aapt" dump badging sortie/ProximitePC-1.1.apk | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|uses-permission)"
-sha256sum sortie/ProximitePC-1.1.apk
+"$BT/apksigner" verify --print-certs "sortie/$OUT_NAME" | grep -E "Signer #1 certificate (DN|SHA-256)"
+"$BT/aapt" dump badging "sortie/$OUT_NAME" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|uses-permission)"
+sha256sum "sortie/$OUT_NAME"
 echo BUILD_OK

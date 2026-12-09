@@ -22,9 +22,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 
 /**
- * Service au premier plan : emet en continu l'annonce BLE chiffree et la renouvelle toutes les 30 s.
- * Le renouvellement passe par une alarme exacte (reveille le CPU meme ecran eteint),
- * puis AdvertisingSet.setAdvertisingData (pas d'arret / relance de l'emission).
+ * Service au premier plan (connectedDevice) : émet en continu l'annonce BLE chiffrée.
+ * Renouvellement du code toutes les 30 s via setAdvertisingData (pas d'arrêt/relance → pas de trou).
+ * Défaut 1.2 : INTERVAL_LOW (~100 ms) + TX_HIGH ; scan response = même payload (utile au scan Active Windows).
  */
 class BeaconService : Service() {
 
@@ -43,13 +43,28 @@ class BeaconService : Service() {
         fun isEnabled(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)
         fun setEnabled(ctx: Context, v: Boolean) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", v).apply()
 
-        /** Intervalle d'annonce en ms : 100 (INTERVAL_LOW), 250 (INTERVAL_MEDIUM, defaut) ou 1000 (INTERVAL_HIGH). */
+        /** Intervalle d'annonce en ms : 100 (INTERVAL_LOW, défaut 1.2), 250 (MEDIUM) ou 1000 (HIGH). */
         val INTERVALLES_MS = intArrayOf(100, 250, 1000)
-        const val INTERVALLE_DEFAUT_MS = 250
+        const val INTERVALLE_DEFAUT_MS = 100
         /** Puissance d'emission : 0 = LOW, 1 = MEDIUM, 2 = HIGH (defaut). */
         const val TX_DEFAUT = 2
 
+        /**
+         * Migre une fois les anciens défauts 1.1 (250 ms) vers 100 ms pour 1.2.0,
+         * sans écraser un choix explicite « 1 s » (économie).
+         */
+        fun migrerPrefsSiBesoin(ctx: Context) {
+            val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (p.getBoolean("migre_1_2_intervalle", false)) return
+            val cur = p.getInt("intervalle_ms", -1)
+            val ed = p.edit().putBoolean("migre_1_2_intervalle", true)
+            if (cur == -1 || cur == 250) ed.putInt("intervalle_ms", INTERVALLE_DEFAUT_MS)
+            if (!p.contains("tx_niveau")) ed.putInt("tx_niveau", TX_DEFAUT)
+            ed.apply()
+        }
+
         fun intervalleMs(ctx: Context): Int {
+            migrerPrefsSiBesoin(ctx)
             val v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("intervalle_ms", INTERVALLE_DEFAUT_MS)
             return if (v in INTERVALLES_MS) v else INTERVALLE_DEFAUT_MS
         }
@@ -57,6 +72,7 @@ class BeaconService : Service() {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("intervalle_ms", v).apply()
 
         fun txNiveau(ctx: Context): Int {
+            migrerPrefsSiBesoin(ctx)
             val v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("tx_niveau", TX_DEFAUT)
             return if (v in 0..2) v else TX_DEFAUT
         }
@@ -67,6 +83,7 @@ class BeaconService : Service() {
         fun libelleIntervalle(ms: Int) = if (ms >= 1000) "1 s" else "$ms ms"
 
         fun start(ctx: Context) {
+            migrerPrefsSiBesoin(ctx)
             ctx.startForegroundService(Intent(ctx, BeaconService::class.java))
         }
 
@@ -96,10 +113,12 @@ class BeaconService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        migrerPrefsSiBesoin(this)
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CANAL) == null) {
+            // LOW (pas MIN) : FGS plus visible / moins agressivement tué sur Samsung
             nm.createNotificationChannel(
-                NotificationChannel(CANAL, "Émission proximité", NotificationManager.IMPORTANCE_MIN).apply {
+                NotificationChannel(CANAL, "Émission proximité", NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false); description = "Signal BLE chiffré pour le PC"
                 }
             )
@@ -110,7 +129,7 @@ class BeaconService : Service() {
         val notif = Notification.Builder(this, CANAL)
             .setSmallIcon(R.drawable.ic_proxkey)
             .setContentTitle("Proximité PC active")
-            .setContentText("Signal chiffré émis")
+            .setContentText("Signal chiffré émis (~${intervalleMs(this)} ms, TX ${libelleTx(txNiveau(this))})")
             .setContentIntent(ouvrir)
             .setOngoing(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -135,8 +154,10 @@ class BeaconService : Service() {
         AdvertisingSetParameters.Builder()
             .setLegacyMode(true)
             .setConnectable(false)
-            .setScannable(false)
-            // LOW = 160 x 0,625 ms = 100 ms ; MEDIUM = 400 x 0,625 ms = 250 ms (défaut) ; HIGH = 1600 x 0,625 ms = 1 s
+            // Scannable : le PC en ScanningMode.Active peut aussi recevoir le payload en scan response
+            // (même octets PXK1) → plus d'occasions de livraison sans changer le protocole.
+            .setScannable(true)
+            // LOW = 160×0,625 ms = 100 ms ; MEDIUM = 250 ms ; HIGH = 1 s
             .setInterval(
                 when (intervalleMs(this)) {
                     100 -> AdvertisingSetParameters.INTERVAL_LOW
@@ -153,6 +174,7 @@ class BeaconService : Service() {
             )
             .build()
 
+    /** Construit le PDU manufacturer 0xFFFF (format PXK1 inchangé). */
     private fun donnees(): AdvertiseData? {
         val id = KeyVault.keyId(this) ?: return null
         val c = Payload.counterNow()
@@ -177,7 +199,9 @@ class BeaconService : Service() {
                 override fun onAdvertisingSetStarted(s: AdvertisingSet?, txPower: Int, status: Int) {
                     demarrageEnCours = false
                     if (status == ADVERTISE_SUCCESS && s != null) {
-                        set = s; etat = "émission active (TX $txPower dBm)"; derniereMaj = System.currentTimeMillis()
+                        set = s
+                        etat = "émission active (~${intervalleMs(this@BeaconService)} ms, TX $txPower dBm)"
+                        derniereMaj = System.currentTimeMillis()
                     } else {
                         set = null; etat = "échec démarrage émission (code $status)"
                     }
@@ -186,26 +210,44 @@ class BeaconService : Service() {
                     if (status == ADVERTISE_SUCCESS) { derniereMaj = System.currentTimeMillis(); majCount++ }
                     else etat = "échec mise à jour (code $status)"
                 }
+                override fun onScanResponseDataSet(s: AdvertisingSet?, status: Int) {
+                    // même payload : succès silencieux
+                    if (status != ADVERTISE_SUCCESS) etat = "échec scan response (code $status)"
+                }
                 override fun onAdvertisingSetStopped(s: AdvertisingSet?) { if (s == set) set = null }
             }
             callbackActif = cb
             demarrageEnCours = true
-            adv.startAdvertisingSet(parametres(), d, null, null, null, cb)
+            // advertiseData + scanResponse = même payload PXK1 (sans trou, protocole inchangé)
+            adv.startAdvertisingSet(parametres(), d, d, null, null, cb)
         } catch (e: SecurityException) {
             demarrageEnCours = false
             etat = "permission Bluetooth manquante"
         }
     }
 
-    /** Appelé toutes les 30 s par l'alarme : nouveau code tournant. */
+    /**
+     * Appelé toutes les 30 s : nouveau compteur/HMAC.
+     * Prépare les données puis setAdvertisingData + setScanResponseData sans stopAdvertisingSet.
+     */
     fun tick() {
         val pm = getSystemService(PowerManager::class.java)
         val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "proxkey:maj")
         wl.acquire(3_000)
         try {
             val s = set
-            if (s == null) demarrerEmission()
-            else try { donnees()?.let { s.setAdvertisingData(it) } } catch (e: SecurityException) { etat = "permission Bluetooth manquante" }
+            if (s == null) {
+                demarrerEmission()
+            } else {
+                try {
+                    val d = donnees() ?: return
+                    // Basculer sans trou : mise à jour in-place du set existant
+                    s.setAdvertisingData(d)
+                    s.setScanResponseData(d)
+                } catch (e: SecurityException) {
+                    etat = "permission Bluetooth manquante"
+                }
+            }
         } finally {
             if (wl.isHeld) wl.release()
         }
@@ -218,7 +260,6 @@ class BeaconService : Service() {
 
     private fun planifierTick() {
         val am = getSystemService(AlarmManager::class.java)
-        // prochaine frontière de fenêtre de 30 s + 300 ms, en temps écoulé (insensible aux changements d'heure)
         val maintenant = System.currentTimeMillis()
         val delai = (Payload.FENETRE_MS - (maintenant % Payload.FENETRE_MS)) + 300
         val quand = SystemClock.elapsedRealtime() + delai
