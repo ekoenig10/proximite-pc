@@ -30,7 +30,7 @@ public class QrImageTests
         Directory.CreateDirectory(dir);
         foreach (var (name, text) in new[]
         {
-            ("apk.png", ProximitySettings.DefaultApkUrl),
+            ("apk.png", "https://github.com/exemple/proximite-pc/releases/latest/download/ProximitePC.apk"),
             ("pairing-test.png", "PXK1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"),
         })
         {

@@ -243,19 +243,30 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="Scannez pour télécharger l'APK :" Style="{StaticResource Dim}"/>
+                            <TextBlock x:Name="ApkScanHint" Text="Scannez pour télécharger l'APK :" Style="{StaticResource Dim}"/>
+                            <TextBlock x:Name="GithubMissingText" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Compte GitHub non configuré"
+                                       Foreground="#E81123" Visibility="Collapsed"/>
+                            <StackPanel x:Name="GithubOwnerPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                <TextBlock Text="Compte GitHub" Style="{StaticResource Dim}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <TextBox x:Name="GithubOwnerBox" Width="160" MinHeight="28"
+                                             VerticalContentAlignment="Center" ToolTip="Ex. mon-compte (sans URL)"/>
+                                    <Button Content="Enregistrer" Margin="8,0,0,0" Click="GithubOwner_Click"/>
+                                </StackPanel>
+                            </StackPanel>
                             <TextBox x:Name="ApkUrlBox" Margin="0,6,0,0" TextWrapping="Wrap" AcceptsReturn="False" FontSize="11" MinHeight="54"
                                      VerticalContentAlignment="Top" Visibility="Collapsed"/>
                             <TextBlock x:Name="ApkLinkText" Margin="0,8,0,0" Cursor="Hand"
                                        Foreground="{DynamicResource AccentBrush}" TextDecorations="Underline"
-                                       Text="Ouvrir dans Drive" MouseLeftButtonUp="ApkLink_Click"
+                                       Text="Ouvrir sur GitHub" MouseLeftButtonUp="ApkLink_Click"
                                        ToolTip="Ouvre le lien APK dans le navigateur"/>
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <Button Content="Mettre à jour le QR" Click="ApkUrl_Click" Visibility="Collapsed"/>
                                 <Button Content="Défaut" Margin="6,0,0,0" Click="ApkUrlDefault_Click" Visibility="Collapsed"/>
                             </StackPanel>
                         </StackPanel>
-                        <Border Grid.Column="1" Background="White" CornerRadius="4" Padding="2" Margin="12,0,0,0" VerticalAlignment="Top"
+                        <Border x:Name="ApkQrBorder" Grid.Column="1" Background="White" CornerRadius="4" Padding="2" Margin="12,0,0,0" VerticalAlignment="Top"
                                 BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1">
                             <Image x:Name="ApkQr" Width="160" Height="160" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                         </Border>

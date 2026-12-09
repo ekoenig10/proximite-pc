@@ -66,6 +66,7 @@ public class StorageTests : IDisposable
         Assert.Equal(3, s.FenetreSec);
         Assert.Equal(8, s.PerduApresSec);
         Assert.Equal(-1.5, s.PenteTendance);
+        Assert.Equal("", s.ApkUrl);
         Assert.Null(s.Validate());
     }
 
@@ -73,11 +74,16 @@ public class StorageTests : IDisposable
     public void Reglages_aller_retour_et_validation()
     {
         var path = Path.Combine(_dir, "reglages.json");
-        var s = new ProximitySettings { EntreeProche = -65, SortieProche = -70, Loin = -80, ApkUrl = "https://exemple.org/a.apk" };
+        var apk = "https://github.com/acme/proximite-pc/releases/latest/download/ProximitePC.apk";
+        var s = new ProximitySettings
+        {
+            EntreeProche = -65, SortieProche = -70, Loin = -80,
+            ApkUrl = apk, GithubOwner = "acme",
+        };
         SettingsStore.Save(s, path);
         var l = SettingsStore.Load(path);
         Assert.Equal(-65, l.EntreeProche);
-        Assert.Equal("https://exemple.org/a.apk", l.ApkUrl);
+        Assert.Equal(apk, l.ApkUrl);
 
         Assert.NotNull(new ProximitySettings { SortieProche = -60 }.Validate()); // sortie >= entree
         Assert.NotNull(new ProximitySettings { Loin = -70 }.Validate());           // loin >= sortie
@@ -86,6 +92,26 @@ public class StorageTests : IDisposable
         File.WriteAllText(path, "{ pas du json");
         Assert.Equal(-72, SettingsStore.Load(path).EntreeProche);
         Assert.Equal(-72, SettingsStore.Load(Path.Combine(_dir, "absent.json")).EntreeProche);
+    }
+
+    [Fact]
+    public void Load_migre_apkUrl_hors_github_vers_releases_ou_vide()
+    {
+        var path = Path.Combine(_dir, "reglages-mig.json");
+        var s = new ProximitySettings
+        {
+            ApkUrl = "https://exemple.org/ancien.apk",
+            GithubOwner = "acme",
+        };
+        SettingsStore.Save(s, path);
+        var l = SettingsStore.Load(path);
+        Assert.Equal(
+            "https://github.com/acme/proximite-pc/releases/latest/download/ProximitePC.apk",
+            l.ApkUrl);
+
+        var path2 = Path.Combine(_dir, "reglages-mig-vide.json");
+        SettingsStore.Save(new ProximitySettings { ApkUrl = "https://exemple.org/x.apk" }, path2);
+        Assert.Equal("", SettingsStore.Load(path2).ApkUrl);
     }
 
     [Fact]

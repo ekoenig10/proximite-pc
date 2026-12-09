@@ -124,15 +124,7 @@ public partial class MainWindow : Window
         RefreshApkQr();
         RefreshKeyStatus();
         AutoStartCheck.IsChecked = AutoStart.IsEnabled();
-        var majOk = UpdateConfig.IsConfigured(_settings);
-        UpdateButton.IsEnabled = majOk;
-        UpdateButton.ToolTip = majOk
-            ? "Interroge la dernière release GitHub (une seule requête HTTPS)."
-            : "Désactivé : GITHUB_OWNER vide — renseigner la constante ou les réglages. Repli Drive pour l'APK (QR).";
-        VersionText.Text = $"ProximitePC {UpdateChecker.CurrentVersion} · mises à jour : " +
-                           (majOk
-                               ? $"{UpdateConfig.EffectiveOwner(_settings)}/{UpdateConfig.EffectiveRepo(_settings)}"
-                               : "désactivées (repli Drive APK)");
+        RefreshUpdateUi();
         UpdateModeBadge();
         JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Debug ? 1 : 0;
         if (_settings.Loin <= Calibrator.LoinPrudentMax && Math.Abs(_settings.Loin - (-88)) < 0.1)
@@ -613,7 +605,15 @@ public partial class MainWindow : Window
 
     private void ResetThresholds_Click(object sender, RoutedEventArgs e)
     {
-        var d = new ProximitySettings { ApkUrl = _settings.ApkUrl };
+        var d = new ProximitySettings
+        {
+            ApkUrl = _settings.ApkUrl,
+            GithubOwner = _settings.GithubOwner,
+            GithubRepo = _settings.GithubRepo,
+            Theme = _settings.Theme,
+            GraphAutoScale = _settings.GraphAutoScale,
+            JournalLevel = _settings.JournalLevel,
+        };
         SetSettings(d, "seuils remis par défaut");
         ShowThresholdMsg(null);
     }
@@ -665,6 +665,8 @@ public partial class MainWindow : Window
         {
             var s = result.Proposed;
             s.ApkUrl = _settings.ApkUrl;
+            s.GithubOwner = _settings.GithubOwner;
+            s.GithubRepo = _settings.GithubRepo;
             SetSettings(s, "calibrage appliqué");
         }
         else
@@ -722,19 +724,77 @@ public partial class MainWindow : Window
         _journal.Write("fenêtre d'appairage fermée (QR masqué)");
     }
 
+    private void RefreshUpdateUi()
+    {
+        var majOk = UpdateConfig.IsConfigured(_settings);
+        UpdateButton.IsEnabled = true; // toujours cliquable : guide vers la config si besoin
+        UpdateButton.ToolTip = majOk
+            ? "Interroge la dernière release GitHub (une seule requête HTTPS)."
+            : "Compte GitHub non configuré — cliquer pour renseigner le compte.";
+        VersionText.Text = $"ProximitePC {UpdateChecker.CurrentVersion} · mises à jour : " +
+                           (majOk
+                               ? $"{UpdateConfig.EffectiveOwner(_settings)}/{UpdateConfig.EffectiveRepo(_settings)}"
+                               : "Compte GitHub non configuré");
+    }
+
     private void RefreshApkQr()
     {
+        var configured = UpdateConfig.IsConfigured(_settings);
+        if (UpdateConfig.NeedsApkUrlMigration(_settings.ApkUrl))
+            _settings.SyncApkUrlFromGithub();
+
+        GithubMissingText.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
+        GithubOwnerPanel.Visibility = configured ? Visibility.Collapsed : Visibility.Visible;
+        GithubOwnerBox.Text = _settings.GithubOwner;
+        ApkScanHint.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+        ApkLinkText.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+        ApkQrBorder.Visibility = configured ? Visibility.Visible : Visibility.Collapsed;
+
         ApkUrlBox.Text = _settings.ApkUrl;
+        if (!configured || string.IsNullOrWhiteSpace(_settings.ApkUrl))
+        {
+            ApkQr.Source = null;
+            return;
+        }
         try { ApkQr.Source = QrImage.Create(_settings.ApkUrl, 6, 2); }
         catch { ApkQr.Source = null; }
+    }
+
+    private void GithubOwner_Click(object sender, RoutedEventArgs e)
+    {
+        var owner = GithubOwnerBox.Text.Trim();
+        if (owner.Contains('/') || owner.Contains('\\') || owner.Contains(':') || owner.Contains(' '))
+        {
+            MessageBox.Show(this, "Indiquez uniquement le nom du compte GitHub (sans URL ni dépôt).",
+                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (string.IsNullOrEmpty(owner))
+        {
+            MessageBox.Show(this, "Compte GitHub non configuré : saisissez le nom du compte.",
+                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var s = _settings.Clone();
+        s.GithubOwner = owner;
+        if (string.IsNullOrWhiteSpace(s.GithubRepo))
+            s.GithubRepo = UpdateConfig.GITHUB_REPO;
+        s.SyncApkUrlFromGithub();
+        _settings = s;
+        try { SettingsStore.Save(s); } catch { /* non bloquant */ }
+        RefreshApkQr();
+        RefreshUpdateUi();
+        _journal.Write("compte GitHub enregistré pour les Releases (APK / mises à jour)");
     }
 
     private void ApkUrl_Click(object sender, RoutedEventArgs e)
     {
         var url = ApkUrlBox.Text.Trim();
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        if (!UpdateConfig.IsAllowedUpdateUrl(url))
         {
-            MessageBox.Show(this, "URL invalide (http:// ou https:// attendu).", "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this,
+                "URL invalide : HTTPS vers github.com / objects.githubusercontent.com / release-assets.githubusercontent.com requis.",
+                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var s = _settings.Clone();
@@ -747,20 +807,32 @@ public partial class MainWindow : Window
 
     private void ApkUrlDefault_Click(object sender, RoutedEventArgs e)
     {
-        ApkUrlBox.Text = ProximitySettings.DefaultApkUrl;
+        if (!UpdateConfig.IsConfigured(_settings))
+        {
+            MessageBox.Show(this, "Compte GitHub non configuré.", "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        ApkUrlBox.Text = UpdateConfig.DefaultApkUrl(_settings);
         ApkUrl_Click(sender, e);
     }
 
     private void ApkLink_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        var url = string.IsNullOrWhiteSpace(ApkUrlBox.Text) ? _settings.ApkUrl : ApkUrlBox.Text.Trim();
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        if (!UpdateConfig.IsConfigured(_settings))
         {
-            MessageBox.Show(this, "Lien APK invalide.", "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Compte GitHub non configuré.", "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+        var url = string.IsNullOrWhiteSpace(ApkUrlBox.Text) ? _settings.ApkUrl : ApkUrlBox.Text.Trim();
+        if (!UpdateConfig.IsAllowedUpdateUrl(url))
+        {
+            MessageBox.Show(this, "Lien APK invalide (hôte GitHub HTTPS requis).", "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex)
         {
             MessageBox.Show(this, "Impossible d'ouvrir le navigateur : " + ex.Message, "ProximitePC",
@@ -791,9 +863,11 @@ public partial class MainWindow : Window
         if (!UpdateConfig.IsConfigured(_settings))
         {
             MessageBox.Show(this,
-                "Source GitHub non configurée (GITHUB_OWNER vide). L'APK reste téléchargeable via le QR Drive. " +
-                "Pour activer les MAJ exe : renseigner UpdateConfig.GITHUB_OWNER ou les champs GitHub dans reglages (à venir).",
+                "Compte GitHub non configuré. Renseignez le compte dans la section Application Android, puis réessayez.",
                 "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Information);
+            GithubOwnerPanel.Visibility = Visibility.Visible;
+            GithubMissingText.Visibility = Visibility.Visible;
+            GithubOwnerBox.Focus();
             return;
         }
         UpdateButton.IsEnabled = false;

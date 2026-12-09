@@ -17,13 +17,14 @@ public sealed record UpdateInfo(
     string? ExpectedSha256 = null);
 
 /// <summary>
-/// Verifie la derniere release GitHub (HTTPS uniquement, action utilisateur).
+/// Verifie la derniere release GitHub (HTTPS uniquement, hôtes autorisés, action utilisateur).
 /// N'installe RIEN automatiquement : propose d'ouvrir le telechargement.
 /// Si un asset .sha256 est present, le hash est expose pour verification manuelle / future.
 /// </summary>
 public static class UpdateChecker
 {
     public const long MaxDownloadBytes = 120L * 1024 * 1024;
+    public const int MaxRedirects = 5;
 
     public static string CurrentVersion =>
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
@@ -32,7 +33,7 @@ public static class UpdateChecker
     {
         if (!UpdateConfig.IsConfigured(settings))
             throw new InvalidOperationException(
-                "Source GitHub non configurée (GITHUB_OWNER vide et aucune surcharge utilisateur). Repli Drive pour l'APK via le QR.");
+                "Compte GitHub non configuré (GITHUB_OWNER vide et aucune surcharge utilisateur).");
 
         using var http = CreateHttpsClient();
         http.DefaultRequestHeaders.UserAgent.ParseAdd("ProximitePC/" + CurrentVersion);
@@ -40,7 +41,8 @@ public static class UpdateChecker
         var owner = UpdateConfig.EffectiveOwner(settings);
         var repo = UpdateConfig.EffectiveRepo(settings);
         var url = $"https://api.github.com/repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}/releases/latest";
-        using var resp = await http.GetAsync(url, ct).ConfigureAwait(false);
+        using var resp = await GetWithGuardedRedirectsAsync(http, url, HttpCompletionOption.ResponseContentRead, ct)
+            .ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         return Parse(doc.RootElement, CurrentVersion);
@@ -71,17 +73,16 @@ public static class UpdateChecker
         return new UpdateInfo(newer, current, tag.TrimStart('v', 'V'), page, exe, notes, ExpectedSha256: sha);
     }
 
-    /// <summary>Telecharge un fichier HTTPS, borne la taille, verifie le SHA-256 si fourni (64 hex).</summary>
+    /// <summary>Telecharge un fichier HTTPS (hôtes GitHub), borne la taille, verifie le SHA-256 si fourni (64 hex).</summary>
     public static async Task DownloadAndVerifyAsync(
         string httpsUrl,
         string destPath,
         string? expectedSha256Hex,
         CancellationToken ct = default)
     {
-        if (!httpsUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("HTTPS uniquement.");
         using var http = CreateHttpsClient();
-        using var resp = await http.GetAsync(httpsUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var resp = await GetWithGuardedRedirectsAsync(http, httpsUrl, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         if (resp.Content.Headers.ContentLength is long len && len > MaxDownloadBytes)
             throw new InvalidOperationException("Fichier trop volumineux.");
@@ -132,12 +133,44 @@ public static class UpdateChecker
         return Version.TryParse(text, out version!);
     }
 
+    public static void EnsureAllowedUrl(string url)
+    {
+        if (!UpdateConfig.IsAllowedUpdateUrl(url))
+            throw new InvalidOperationException(
+                "URL refusée : HTTPS et hôte GitHub (github.com / objects.githubusercontent.com / release-assets.githubusercontent.com) requis.");
+    }
+
+    internal static async Task<HttpResponseMessage> GetWithGuardedRedirectsAsync(
+        HttpClient http,
+        string url,
+        HttpCompletionOption completion,
+        CancellationToken ct)
+    {
+        var current = url;
+        for (int i = 0; i <= MaxRedirects; i++)
+        {
+            EnsureAllowedUrl(current);
+            var resp = await http.GetAsync(current, completion, ct).ConfigureAwait(false);
+            var code = (int)resp.StatusCode;
+            if (code is >= 300 and < 400)
+            {
+                var loc = resp.Headers.Location
+                    ?? throw new InvalidOperationException("Redirection sans Location.");
+                resp.Dispose();
+                current = (loc.IsAbsoluteUri ? loc : new Uri(new Uri(current), loc)).AbsoluteUri;
+                continue;
+            }
+            return resp;
+        }
+        throw new InvalidOperationException("Trop de redirections.");
+    }
+
     private static HttpClient CreateHttpsClient()
     {
         var handler = new HttpClientHandler
         {
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 5,
+            AllowAutoRedirect = false,
+            CheckCertificateRevocationList = true,
         };
         return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
     }

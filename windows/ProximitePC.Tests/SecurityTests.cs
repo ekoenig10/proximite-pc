@@ -42,6 +42,44 @@ public class SecurityTests
     }
 
     [Fact]
+    public async Task Download_refuse_hote_non_github()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await UpdateChecker.DownloadAndVerifyAsync(
+                "https://example.com/x.exe",
+                Path.Combine(Path.GetTempPath(), "pxk-test.exe"),
+                null));
+    }
+
+    [Fact]
+    public void Hotes_maj_limites_a_github()
+    {
+        Assert.True(UpdateConfig.IsAllowedUpdateUrl(
+            "https://github.com/acme/proximite-pc/releases/latest/download/ProximitePC.apk"));
+        Assert.True(UpdateConfig.IsAllowedUpdateUrl(
+            "https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/x"));
+        Assert.True(UpdateConfig.IsAllowedUpdateUrl(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1/x"));
+        Assert.True(UpdateConfig.IsAllowedUpdateUrl(
+            "https://api.github.com/repos/acme/proximite-pc/releases/latest"));
+        Assert.False(UpdateConfig.IsAllowedUpdateUrl("https://example.com/a.apk"));
+        Assert.False(UpdateConfig.IsAllowedUpdateUrl("http://github.com/a/b/releases/latest/download/x.apk"));
+        Assert.True(UpdateConfig.NeedsApkUrlMigration("https://exemple.org/ancien.apk"));
+        Assert.False(UpdateConfig.NeedsApkUrlMigration(
+            "https://github.com/acme/proximite-pc/releases/latest/download/ProximitePC.apk"));
+    }
+
+    [Fact]
+    public void Apk_par_defaut_derive_du_compte_github()
+    {
+        Assert.Equal("", UpdateConfig.DefaultApkUrl());
+        var s = new ProximitySettings { GithubOwner = "acme" };
+        Assert.Equal(
+            "https://github.com/acme/proximite-pc/releases/latest/download/ProximitePC.apk",
+            UpdateConfig.DefaultApkUrl(s));
+    }
+
+    [Fact]
     public void Version_plus_recente_uniquement()
     {
         Assert.True(UpdateChecker.TryVersion("v1.2.1", out var a));

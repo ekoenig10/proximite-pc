@@ -9,11 +9,6 @@ public enum UiThemeKind { Dark, Light, System }
 /// <summary>Reglages utilisateur (seuils du moteur et options). Le mode reel n'est JAMAIS persiste.</summary>
 public sealed class ProximitySettings
 {
-    /// <summary>APK 1.2.0 (Drive) — SHA-256 1656560247052f16ae4fce06c0dbe0e949b1a2567771fdb935a12345eeb0087a.</summary>
-    public const string DefaultApkUrl = "https://drive.google.com/file/d/1-0LP-K019lK9IpcrPH13G_92wIv51RGA/view?usp=drivesdk";
-    internal const string LegacyApkUrlV10 = "https://drive.google.com/file/d/1AzuQ4xwSd18XEdTmFEz-rCuk8JdvZ33v/view?usp=drivesdk";
-    internal const string LegacyApkUrlV11 = "https://drive.google.com/file/d/1U6iqGrziwp8c89uK5qDgCpxDsWTUSJsw/view?usp=drivesdk";
-
     /// <summary>Quantile haut (estimation de la proximite : robuste aux creux dus au corps / a la main).</summary>
     public const double QuantileHaut = 0.75;
     /// <summary>Quantile bas (estimation pour la decision LOIN).</summary>
@@ -33,7 +28,8 @@ public sealed class ProximitySettings
     public double PerduApresSec { get; set; } = 8;
     public double PenteTendance { get; set; } = -1.5;
 
-    public string ApkUrl { get; set; } = DefaultApkUrl;
+    /// <summary>URL APK (Releases GitHub). Vide si le compte GitHub n'est pas configuré.</summary>
+    public string ApkUrl { get; set; } = "";
 
     /// <summary>Échelle Y du graphe adaptée aux données (sinon fixe -35…-105).</summary>
     public bool GraphAutoScale { get; set; } = true;
@@ -87,6 +83,10 @@ public sealed class ProximitySettings
         if (ConfirmTendanceSec > ConfirmLoinSec) ConfirmTendanceSec = Math.Min(5, ConfirmLoinSec);
         return true;
     }
+
+    /// <summary>Recalcule ApkUrl depuis le compte GitHub effectif (peut rester vide).</summary>
+    public void SyncApkUrlFromGithub() =>
+        ApkUrl = UpdateConfig.DefaultApkUrl(this);
 }
 
 public static class SettingsStore
@@ -120,11 +120,9 @@ public static class SettingsStore
             var s = JsonSerializer.Deserialize<ProximitySettings>(File.ReadAllText(path), Options);
             if (s is null || s.Validate() is not null) return new ProximitySettings();
             bool dirty = false;
-            if (string.IsNullOrWhiteSpace(s.ApkUrl) ||
-                string.Equals(s.ApkUrl.Trim(), ProximitySettings.LegacyApkUrlV10, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(s.ApkUrl.Trim(), ProximitySettings.LegacyApkUrlV11, StringComparison.OrdinalIgnoreCase))
+            if (UpdateConfig.NeedsApkUrlMigration(s.ApkUrl))
             {
-                s.ApkUrl = ProximitySettings.DefaultApkUrl;
+                s.SyncApkUrlFromGithub();
                 dirty = true;
             }
             if (s.SanitizeAggressiveThresholds()) dirty = true;
