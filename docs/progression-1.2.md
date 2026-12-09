@@ -5,11 +5,20 @@
 | Point | Commit | État |
 |-------|--------|------|
 | P0.1 CI `ci.yml` | `de1960c` | Fait — push/PR : gitleaks + `dotnet build/test` + `./gradlew test assembleDebug` ; actions épinglées SHA ; `permissions: contents: read` |
-| P0.2 Durcir `release.yml` | `2de97c9` | Fait — SHA, perms read/write, wipe keystore, vérif tag exe+APK |
-| P0.3 Signature minisign | `4045dba` | Fait — Ed25519/NSec+BouncyCastle ; secret hors dépôt ; docs/signature-mises-a-jour.md |
-
+| P0.2 Durcir `release.yml` | `4cf0b48` | Fait — SHA, perms read/write, wipe keystore, vérif tag exe+APK |
+| P0.3 Signature minisign | `7551a14` | Fait — Ed25519/NSec+BouncyCastle ; secret hors dépôt ; docs/signature-mises-a-jour.md |
 | P0.4 Une version | `6440c34` | Fait — 1.3.0 exe/APK/version.json + VersionConsistencyTests ; migration journal Détaillé ; bandes graphe vives |
 | P0.5 README | `7a9a7b6` | Fait — captures récentes, tableau téléchargement, sources officielles, FAQ |
+| P1.6 Analyseurs | `28bdab0` | Fait — AnalysisLevel + TreatWarningsAsErrors (+ WarningsNotAsErrors CA secondaires) ; Lint/detekt |
+| P1.7 Tests source | `debfe97` | Fait — SourceChecksTests ; label « Rejets d'auth » |
+| P1.8 Tests Android / vecteurs | `70add58` | Fait — Payload/KeyVault + testdata/pxk1-vectors.json (SDK Android local absent : CI) |
+| P1.9 Découpage MainWindow | `8bec088` | Fait — ViewModels/Services/IBle (~737 lignes code-behind) |
+| P1.10 Dependabot | `80a4048` | Fait — NuGet/Gradle/Actions hebdo groupé |
+| P2.11 design.md | `39bf948` | Fait — tokens |
+| P2.12 Accessibilité UIA | — | Non fait (temps) |
+| P2.13 Captures auto / LOIN / scroll | — | Non fait (temps) ; phrase LOIN et scroll 1024×640 restent |
+| P2.14 architecture + CONTRIBUTING | `39bf948` | Fait |
+| P2.15 changesets + THIRD_PARTY | `39bf948` | Fait (changeset simple ; pas d'assemblage auto changelog au tag) |
 | Fixes journal/bandes | `6440c34` | JournalLevelUserChosen ; bandes ARGB fixes vert/ambre/rouge ~8 % |
 
 | Partie | Commit | État |
@@ -69,5 +78,11 @@ Instance test : `--demo --data-dir %TEMP%\proximite-pc-design-captures` (pas de 
 - Script : `lancer-captures.ps1`
 
 Note P0 : `SettingsStore.SetDataDirectoryOverride` pour `--data-dir` (isolation test). Aucun changement de seuils/protocole/BLE/moteur.
+
+## P1.9 — Découpe MainWindow (ViewModel + services)
+
+| Bloc | Commit | État |
+|------|--------|------|
+| P1.9 MainWindow | (ce commit) | ViewModel état UI, `JournalUiService` / `UpdateUiService` / `SettingsUiService`, `ProximityRuntime`, `IBleAdvertisementSource` + `ReplayBleAdvertisementSource` (tests) ; `MainWindow` ~730 lignes (binding + dialogues) |
 
 Aucun remote, aucun push.
