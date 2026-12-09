@@ -61,9 +61,9 @@ public class StorageTests : IDisposable
         Assert.Equal(-72, s.EntreeProche);
         Assert.Equal(-78, s.SortieProche);
         Assert.Equal(-88, s.Loin);
-        Assert.Equal(8, s.ConfirmLoinSec);
-        Assert.Equal(5, s.ConfirmTendanceSec);
-        Assert.Equal(8, s.FenetreSec);
+        Assert.Equal(4.5, s.ConfirmLoinSec);
+        Assert.Equal(3, s.ConfirmTendanceSec);
+        Assert.Equal(3, s.FenetreSec);
         Assert.Equal(8, s.PerduApresSec);
         Assert.Equal(-1.5, s.PenteTendance);
         Assert.Null(s.Validate());

@@ -145,10 +145,11 @@ public class ReplayTests
         var ticks = Replay(t => t < 30 ? assis(t) : null, 70);
         double perdu = FirstTime(ticks, s => s.Etat == ProximityState.Perdu)!.Value;
         Assert.InRange(perdu, 30 + 8, 30 + 9.5);
-        // l'absence de signal compte comme faible : decision LOIN 5 s apres le debut de l'absence (affichage reste PERDU)
+        // l'absence de signal compte comme faible : decision LOIN apres ConfirmLoinSec (affichage reste PERDU)
         double? loin = FirstTime(ticks, s => s.Decision == Decision.Loin);
         Assert.NotNull(loin);
-        Assert.True(loin >= perdu + 4.9);
+        Assert.True(loin >= perdu + 4.0);
+        Assert.True(loin <= perdu + 5.5);
         Assert.Equal(ProximityState.Perdu, ticks[^1].Snap.Etat);
     }
 

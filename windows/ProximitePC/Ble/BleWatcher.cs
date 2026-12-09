@@ -8,8 +8,9 @@ namespace ProximitePC.Ble;
 public readonly record struct BleAdvertisement(ulong Address, short Rssi, byte[]? Pxk, double T);
 
 /// <summary>
-/// Enveloppe de BluetoothLEAdvertisementWatcher : scan ACTIF, toutes les annonces
-/// (SignalStrengthFilter.SamplingInterval = 0). Redemarre automatiquement apres une erreur.
+/// Enveloppe de BluetoothLEAdvertisementWatcher :
+/// ScanningMode Active, SamplingInterval = 0 (toutes les annonces), AllowExtendedAdvertisements,
+/// aucun dedoublonnage applicatif. Redemarre automatiquement apres une erreur.
 /// Les evenements sont leves sur un thread du pool.
 /// </summary>
 public sealed class BleWatcher : IDisposable
@@ -30,6 +31,12 @@ public sealed class BleWatcher : IDisposable
     public bool IsRunning { get; private set; }
     public bool HasError { get; private set; }
     public string StatusMessage { get; private set; } = "arrêté";
+
+    /// <summary>Compteur d'annonces brutes (toutes) depuis le demarrage du watcher.</summary>
+    public long TotalReceived { get; private set; }
+
+    /// <summary>Compteur d'annonces portant un payload constructeur 0xFFFF (candidats PXK1).</summary>
+    public long TotalPxkPayloads { get; private set; }
 
     public void Start()
     {
@@ -62,13 +69,31 @@ public sealed class BleWatcher : IDisposable
             {
                 ScanningMode = BluetoothLEScanningMode.Active,
             };
-            // Toutes les annonces, sans echantillonnage
+            // Toutes les annonces : aucun echantillonnage Windows.
             w.SignalStrengthFilter.SamplingInterval = TimeSpan.Zero;
+            // Ne pas imposer de seuil RSSI / timeout de sortie : laisse passer les creux.
+            try
+            {
+                w.SignalStrengthFilter.InRangeThresholdInDBm = -127;
+                w.SignalStrengthFilter.OutOfRangeThresholdInDBm = -127;
+                w.SignalStrengthFilter.OutOfRangeTimeout = TimeSpan.FromMilliseconds(0);
+            }
+            catch
+            {
+                // certaines builds Windows refusent des valeurs extremes
+            }
+            try { w.AllowExtendedAdvertisements = true; }
+            catch
+            {
+                // API absente / non supportée : scan classique uniquement
+            }
+
+            // Pas de filtre AdvertisementFilter : on recoit tout, on extrait 0xFFFF.
             w.Received += OnReceived;
             w.Stopped += OnStopped;
             w.Start();
             _watcher = w;
-            SetStatus(true, false, "scanner actif");
+            SetStatus(true, false, "scanner actif (Active, SamplingInterval=0)");
         }
         catch (Exception ex)
         {
@@ -100,7 +125,10 @@ public sealed class BleWatcher : IDisposable
     {
         try
         {
+            TotalReceived++;
             byte[]? pxk = null;
+            // Parcourir TOUTES les sections manufacturer : pas de dedoublonnage,
+            // pas d'ignore si deux annonces identiques se suivent.
             foreach (var md in args.Advertisement.ManufacturerData)
             {
                 if (md.CompanyId != PxkCompany) continue;
@@ -109,6 +137,7 @@ public sealed class BleWatcher : IDisposable
                 using (var reader = DataReader.FromBuffer(buf))
                     reader.ReadBytes(bytes);
                 pxk = bytes;
+                TotalPxkPayloads++;
                 break;
             }
             Advertisement?.Invoke(new BleAdvertisement(args.BluetoothAddress, args.RawSignalStrengthInDBm, pxk,

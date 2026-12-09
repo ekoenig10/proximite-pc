@@ -23,9 +23,11 @@ public sealed class ProximitySettings
     public double EntreeProche { get; set; } = -72;
     public double SortieProche { get; set; } = -78;
     public double Loin { get; set; } = -88;
-    public double ConfirmLoinSec { get; set; } = 8;
-    public double ConfirmTendanceSec { get; set; } = 5;
-    public double FenetreSec { get; set; } = 8;
+    /// <summary>Confirmation LOIN (~4–5 s). Ne change pas les seuils dBm.</summary>
+    public double ConfirmLoinSec { get; set; } = 4.5;
+    public double ConfirmTendanceSec { get; set; } = 3;
+    /// <summary>Fenêtre d'estimation courte pour réactivité (~3 s).</summary>
+    public double FenetreSec { get; set; } = 3;
     public double PerduApresSec { get; set; } = 8;
     public double PenteTendance { get; set; } = -1.5;
 

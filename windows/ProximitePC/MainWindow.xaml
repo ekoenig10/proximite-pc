@@ -37,9 +37,13 @@
                                    Text="En attente d'une annonce authentifiée du téléphone…"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Border x:Name="ModeBadge" CornerRadius="12" Padding="12,4" Background="#1F3A2B" HorizontalAlignment="Right">
-                            <TextBlock x:Name="ModeBadgeText" Text="SIMULATION" FontWeight="SemiBold" Foreground="#3DDC84"/>
-                        </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="ThemeQuickButton" Content="Thème" Padding="10,4" Margin="0,0,8,0"
+                                    ToolTip="Cycle sombre → clair → système" Click="ThemeQuick_Click"/>
+                            <Border x:Name="ModeBadge" CornerRadius="12" Padding="12,4" Background="#1F3A2B" VerticalAlignment="Center">
+                                <TextBlock x:Name="ModeBadgeText" Text="SIMULATION" FontWeight="SemiBold" Foreground="#3DDC84"/>
+                            </Border>
+                        </StackPanel>
                         <TextBlock x:Name="ScannerText" Style="{StaticResource Dim}" Margin="0,6,0,0" HorizontalAlignment="Right"
                                    Text="scanner : …" TextAlignment="Right"/>
                     </StackPanel>

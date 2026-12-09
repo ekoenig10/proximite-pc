@@ -41,17 +41,16 @@ public static class MonoClock
 }
 
 /// <summary>
-/// Moteur de proximite : filtre de Hampel, estimateurs par quantiles (p75 pour la proximite,
-/// p30 pour la decision LOIN), pente de Theil-Sen, machine a etats PROCHE / HESITANT / LOIN
-/// et detection PERDU (absence d'annonce authentifiee).
-/// Aucune action systeme ici : mesure et decision uniquement. Thread-safe.
+/// Moteur de proximite : Hampel + quantiles, retour PROCHE rapide (2 annonces &gt; entree en &lt; 2 s),
+/// confirmation LOIN ~4–5 s, jamais de LOIN « a 2 m » (seuils dBm a part).
+/// Thread-safe.
 /// </summary>
 public sealed class ProximityEngine
 {
     public const double RetentionSec = 120.0;
     public const double RechercheSec = 5.0;
-    public const double TrendWindowSec = 6.0;
-    public const int TrendMinPoints = 4;
+    public const double FastProcheWindowSec = 2.0;
+    public const int FastProcheMinCount = 2;
 
     private readonly object _lock = new();
     private readonly List<(double T, double Rssi)> _samples = new();
@@ -79,7 +78,6 @@ public sealed class ProximityEngine
         get { lock (_lock) return _decision; }
     }
 
-    /// <summary>Repart de zero (changement de source, nouvelle cle...).</summary>
     public void Reset()
     {
         lock (_lock)
@@ -114,7 +112,6 @@ public sealed class ProximityEngine
             double? silence = _lastT is null ? null : now - _lastT.Value;
             bool absent = _lastT is null || silence > s.PerduApresSec;
 
-            // Fenetre d'estimation
             var wT = new List<double>();
             var wV = new List<double>();
             foreach (var (t, r) in _samples)
@@ -129,9 +126,6 @@ public sealed class ProximityEngine
             double? haut = null, bas = null, pente = null;
             if (!absent && wV.Count > 0)
             {
-                // Hampel uniquement pour l'estimation HAUTE (presence) : rejette les creux
-                // isoles dus au corps/main. Le quantile BAS et la tendance utilisent les
-                // mesures brutes, sinon un vrai depart serait traite comme une serie d'outliers.
                 var flags = HampelFilter.Outliers(wV);
                 var hautVals = new List<double>();
                 for (int i = 0; i < wV.Count; i++)
@@ -139,18 +133,25 @@ public sealed class ProximityEngine
                 if (hautVals.Count == 0) hautVals = wV;
 
                 haut = Stats.Quantile(hautVals, ProximitySettings.QuantileHaut);
-                bas = Stats.Quantile(wV, ProximitySettings.QuantileBas);
 
-                // Tendance : difference de medianes entre fenetre recente (0-2,5 s) et
-                // anterieure (2,5-7,5 s), convertie en dB/s. Plus fiable qu'un Theil-Sen
-                // pur sur un saut brutal (majorite de pentes nulles intra-plateau).
+                // LOIN : fenêtre courte (≤ 2 s) pour ne pas diluer un départ dans d'anciennes mesures fortes.
+                double loinWin = Math.Min(2.0, s.FenetreSec);
+                var loinV = new List<double>();
+                foreach (var (t, r) in _samples)
+                    if (now - t <= loinWin && t <= now + 0.001) loinV.Add(r);
+                if (loinV.Count == 0) loinV = wV;
+                bas = Stats.Quantile(loinV, ProximitySettings.QuantileBas);
+
+                // Tendance : médiane récente (0–1,5 s) vs plateau antérieur (4–8 s),
+                // pour que la pente reste négative juste après une chute (avant que la
+                // fenêtre « before » ne se remplisse aussi de valeurs faibles).
                 var recent = new List<double>();
                 var before = new List<double>();
                 foreach (var (t, r) in _samples)
                 {
                     double age = now - t;
-                    if (age <= 2.5) recent.Add(r);
-                    else if (age <= 7.5) before.Add(r);
+                    if (age <= 1.5) recent.Add(r);
+                    else if (age is > 4 and <= 8) before.Add(r);
                 }
                 if (recent.Count >= 2 && before.Count >= 2)
                     pente = (Stats.Median(recent) - Stats.Median(before)) / 5.0;
@@ -161,12 +162,22 @@ public sealed class ProximityEngine
             bool sousLoin = false;
             double elapsed = 0, needed = s.ConfirmLoinSec;
 
+            // Retour PROCHE rapide : ≥ 2 annonces authentifiées ≥ entrée en < 2 s.
+            int fastProcheHits = 0;
+            if (!absent)
+            {
+                foreach (var (t, r) in _samples)
+                {
+                    if (now - t <= FastProcheWindowSec && r >= s.EntreeProche)
+                        fastProcheHits++;
+                }
+            }
+            bool fastProche = fastProcheHits >= FastProcheMinCount;
+
             if (!recherche)
             {
-                // LOIN prioritaire : le quantile bas (et la tendance) detectent un depart
-                // meme si le quantile haut reste eleve a cause de pics multipath.
                 sousLoin = absent || (bas is not null && bas.Value < s.Loin);
-                if (sousLoin)
+                if (sousLoin && !fastProche)
                 {
                     _belowSince ??= now;
                     elapsed = now - _belowSince.Value;
@@ -174,7 +185,7 @@ public sealed class ProximityEngine
                     if (elapsed >= needed) _decision = Decision.Loin;
                     else if (_decision == Decision.Proche) _decision = Decision.Hesitant;
                 }
-                else if (!absent && haut is not null && haut.Value >= s.EntreeProche)
+                else if (fastProche || (!absent && haut is not null && haut.Value >= s.EntreeProche))
                 {
                     _decision = Decision.Proche;
                     _belowSince = null;
@@ -184,7 +195,6 @@ public sealed class ProximityEngine
                     _belowSince = null;
                     if (_decision == Decision.Proche && haut is not null && haut.Value < s.SortieProche)
                         _decision = Decision.Hesitant;
-                    // LOIN reste LOIN tant que l'estimation haute n'a pas retrouve EntreeProche
                 }
             }
 
@@ -198,11 +208,8 @@ public sealed class ProximityEngine
                 };
 
             if (haut is not null && bas is not null)
-            {
                 _history.Add(new EstimatePoint(now, haut.Value, bas.Value));
-            }
 
-            // Statistiques sur toute la retention
             var all = new List<double>(_samples.Count);
             int in10 = 0;
             foreach (var (t, r) in _samples)
@@ -228,7 +235,7 @@ public sealed class ProximityEngine
                 EcartType: all.Count > 1 ? Stats.StdDev(all) : null,
                 Echantillons: all.Count,
                 Total: _total,
-                SousLoin: sousLoin,
+                SousLoin: sousLoin && !fastProche,
                 ConfirmEcoule: elapsed,
                 ConfirmRequis: needed,
                 TendanceDescendante: trendDown);
@@ -245,7 +252,6 @@ public sealed class ProximityEngine
         if (n > 0) _history.RemoveRange(0, n);
     }
 
-    /// <summary>Mesures brutes des <paramref name="span"/> dernieres secondes, avec marquage Hampel.</summary>
     public RssiPoint[] GetSeries(double now, double span)
     {
         lock (_lock)
@@ -258,7 +264,6 @@ public sealed class ProximityEngine
         }
     }
 
-    /// <summary>Courbes filtrees (p75 / p30) des <paramref name="span"/> dernieres secondes.</summary>
     public EstimatePoint[] GetHistory(double now, double span)
     {
         lock (_lock) return _history.Where(p => now - p.T <= span).ToArray();

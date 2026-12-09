@@ -1,19 +1,8 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- ProximitePC mark — monogramme cadenas / proximité.
-     Palette : fond #1A1F2B, forme #2A9D8F, accent #D8DEE9.
-     Forme : anse de cadenas (U) + corps rectangulaire + point central (proximité).
-     Dessiné à la main pour rester lisible à 16 px. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="ProximitePC">
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <rect width="256" height="256" rx="48" fill="#1A1F2B"/>
-  <!-- Anse (cadenas) : arc épais, ouvert vers le bas -->
-  <path d="M88 118 V86
-           A40 40 0 0 1 168 86
-           V118"
-        fill="none" stroke="#2A9D8F" stroke-width="28" stroke-linecap="square"/>
-  <!-- Corps du cadenas -->
-  <rect x="72" y="112" width="112" height="92" rx="18" fill="#2A9D8F"/>
-  <!-- Point de proximité (clé / présence) -->
-  <circle cx="128" cy="152" r="16" fill="#D8DEE9"/>
-  <!-- Petite barre verticale sous le point : monogramme « I » de présence -->
-  <rect x="120" y="168" width="16" height="22" rx="3" fill="#1A1F2B"/>
+  <path d="M88 120 V88 A40 40 0 0 1 168 88 V120" fill="none" stroke="#2A9D8F" stroke-width="28" stroke-linecap="butt"/>
+  <rect x="68" y="108" width="120" height="100" rx="14" fill="#2A9D8F"/>
+  <circle cx="128" cy="148" r="15" fill="#D8DEE9"/>
+  <rect x="121" y="163" width="14" height="20" rx="2" fill="#1A1F2B"/>
 </svg>

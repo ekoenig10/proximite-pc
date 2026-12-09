@@ -49,7 +49,12 @@ public partial class MainWindow : Window
     private bool _quitAfterCapture;
     private double _captureDelaySec = 8;
     private UiThemeKind? _captureThemeOverride;
-    private bool _captureNoBle;
+    private bool _captureForceDemo;
+    private double? _measureRateSec;
+    private string? _measureOutPath;
+    private long _measureAuthCount;
+    private double _measureStartT = double.NaN;
+    private bool _uiRefreshPending;
 
     public MainWindow()
     {
@@ -67,12 +72,17 @@ public partial class MainWindow : Window
                     : t is "systeme" or "system" ? UiThemeKind.System
                     : UiThemeKind.Dark;
                 _quitAfterCapture = true;
-                _captureNoBle = true;
-                if (_captureDelaySec >= 8) _captureDelaySec = 1.5;
+                // Par défaut : signal réel (BLE). --demo force la démo.
+                if (_captureDelaySec >= 8) _captureDelaySec = 20;
             }
             else if (args[i] == "--capture-delay" && i + 1 < args.Length && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) _captureDelaySec = d;
             else if (args[i] == "--quit-after-capture") _quitAfterCapture = true;
+            else if (args[i] == "--measure-rate" && i + 1 < args.Length
+                     && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var mr))
+                _measureRateSec = mr;
+            else if (args[i] == "--measure-out" && i + 1 < args.Length) _measureOutPath = args[++i];
         }
+        if (args.Contains("--demo")) _captureForceDemo = true;
 
         _settings = SettingsStore.Load();
         // Capture thème : n'écrit PAS reglages.json (override local uniquement).
@@ -97,6 +107,12 @@ public partial class MainWindow : Window
             UiThemeKind.System => 2,
             _ => 0,
         };
+        ThemeQuickButton.Content = themeToApply switch
+        {
+            UiThemeKind.Light => "Clair",
+            UiThemeKind.System => "Système",
+            _ => "Sombre",
+        };
         RefreshApkQr();
         RefreshKeyStatus();
         AutoStartCheck.IsChecked = AutoStart.IsEnabled();
@@ -111,7 +127,7 @@ public partial class MainWindow : Window
             _journal.Write("seuils prudents actifs : ≤ 2 m = PROCHE, LOIN au-delà ~5 m (entrée/sortie/loin = "
                            + $"{_settings.EntreeProche:0}/{_settings.SortieProche:0}/{_settings.Loin:0} dBm)");
 
-        if (args.Contains("--demo"))
+        if (_captureForceDemo || args.Contains("--demo"))
         {
             DemoCheck.IsChecked = true;
             SetDemo(true);
@@ -119,17 +135,34 @@ public partial class MainWindow : Window
 
         _journal.Write($"ProximitePC {UpdateChecker.CurrentVersion} démarré - MODE SIMULATION (aucune action réelle) - clé d'appairage : " +
                        (_verifier.HasKey ? "présente" : "absente"));
+        if (_settings.FenetreSec > 3.5 || _settings.ConfirmLoinSec > 5.5)
+            _journal.Write("réactivité : fenetre/confirm chargées depuis reglages.json (" +
+                           $"{_settings.FenetreSec:0}/{_settings.ConfirmLoinSec:0} s). « Valeurs par défaut » → 3/5 s.");
 
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += (_, _) => Tick();
         Loaded += (_, _) =>
         {
             _timer.Start();
-            if (!_captureNoBle) _ble.Start();
-            else
+            _ble.Start();
+            if (_captureForceDemo)
             {
                 DemoCheck.IsChecked = true;
                 SetDemo(true);
+            }
+            if (_measureRateSec is not null)
+            {
+                _measureStartT = MonoClock.Now;
+                _measureAuthCount = 0;
+                _journal.Write($"mesure annonces/s démarrée ({_measureRateSec:0} s)…");
+                var mt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_measureRateSec.Value) };
+                mt.Tick += (_, _) =>
+                {
+                    mt.Stop();
+                    FinishMeasureRate();
+                    if (_quitAfterCapture || _measureOutPath is not null) Close();
+                };
+                mt.Start();
             }
             if (_capturePath is not null) ScheduleCapture();
         };
@@ -149,7 +182,10 @@ public partial class MainWindow : Window
         if (status == PxkStatus.Ok)
         {
             lock (_authLock) _lastAuthT = a.T;
+            if (_measureRateSec is not null) Interlocked.Increment(ref _measureAuthCount);
             AcceptSample(a.T, a.Rssi);
+            // Rafraîchir l'UI à chaque annonce authentifiée (pas seulement au timer).
+            ScheduleUiRefresh();
         }
         else if (status is PxkStatus.HorsFenetre or PxkStatus.Rejeu or PxkStatus.HmacInvalide)
         {
@@ -168,6 +204,40 @@ public partial class MainWindow : Window
         _engine.AddSample(t, rssi);
         var feed = _calFeed;
         if (feed is not null) Dispatcher.BeginInvoke(() => feed.Push(rssi));
+    }
+
+    private void ScheduleUiRefresh()
+    {
+        if (_uiRefreshPending) return;
+        _uiRefreshPending = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _uiRefreshPending = false;
+            Tick();
+        }, DispatcherPriority.Render);
+    }
+
+    private void FinishMeasureRate()
+    {
+        double elapsed = MonoClock.Now - _measureStartT;
+        if (elapsed < 0.5) elapsed = _measureRateSec ?? 1;
+        double authPerSec = _measureAuthCount / elapsed;
+        double rawPerSec = _ble.TotalReceived / elapsed;
+        double pxkPerSec = _ble.TotalPxkPayloads / elapsed;
+        string line =
+            $"mesure annonces/s : authentifiees={authPerSec:0.00}/s (n={_measureAuthCount}) ; " +
+            $"payloads 0xFFFF={pxkPerSec:0.00}/s (n={_ble.TotalPxkPayloads}) ; " +
+            $"annonces BLE brutes={rawPerSec:0.00}/s (n={_ble.TotalReceived}) ; duree={elapsed:0.0}s";
+        _journal.Write(line);
+        if (_measureOutPath is not null)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_measureOutPath))!);
+                File.WriteAllText(_measureOutPath, line + Environment.NewLine);
+            }
+            catch { /* optionnel */ }
+        }
     }
 
     private void OnScannerStatus(bool ok, string message)
@@ -280,18 +350,50 @@ public partial class MainWindow : Window
     {
         if (!IsLoaded) return;
         if (ThemeCombo.SelectedItem is not System.Windows.Controls.ComboBoxItem item) return;
-        var kind = (item.Tag as string) switch
+        var kind = ParseThemeTag(item.Tag as string);
+        ApplyTheme(kind, persist: _captureThemeOverride is null);
+    }
+
+    private void ThemeQuick_Click(object sender, RoutedEventArgs e)
+    {
+        var next = _settings.Theme switch
         {
-            "Light" => UiThemeKind.Light,
-            "System" => UiThemeKind.System,
+            UiThemeKind.Dark => UiThemeKind.Light,
+            UiThemeKind.Light => UiThemeKind.System,
             _ => UiThemeKind.Dark,
         };
-        if (_captureThemeOverride is not null) return; // capture hors session : ne pas persister
-        _settings.Theme = kind;
+        ThemeCombo.SelectedIndex = next switch
+        {
+            UiThemeKind.Light => 1,
+            UiThemeKind.System => 2,
+            _ => 0,
+        };
+        ApplyTheme(next, persist: _captureThemeOverride is null);
+    }
+
+    private static UiThemeKind ParseThemeTag(string? tag) => tag switch
+    {
+        "Light" => UiThemeKind.Light,
+        "System" => UiThemeKind.System,
+        _ => UiThemeKind.Dark,
+    };
+
+    private void ApplyTheme(UiThemeKind kind, bool persist)
+    {
+        if (persist) _settings.Theme = kind;
         ThemeApplier.Apply(kind);
-        try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+        if (persist)
+        {
+            try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+        }
         bool wantDark = kind == UiThemeKind.Dark || (kind == UiThemeKind.System && ThemeApplier.IsSystemDark());
         WindowHelper.ApplyDarkTitleBar(this, wantDark);
+        ThemeQuickButton.Content = kind switch
+        {
+            UiThemeKind.Light => "Clair",
+            UiThemeKind.System => "Système",
+            _ => "Sombre",
+        };
     }
 
     private void GraphCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
