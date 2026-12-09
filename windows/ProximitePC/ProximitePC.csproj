@@ -23,6 +23,12 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <!-- Publication : dotnet publish -c Release -r win-x64 (voir publier.ps1) -->
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <NuGetAudit>true</NuGetAudit>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Règles secondaires : ne cassent pas le build tant que le découpage UI / cultures n'est pas fini. -->
+    <WarningsNotAsErrors>CA1305;CA1001;CA1859;CA1861;CA1870;CA1069;CA1707;CA1716;CA1806</WarningsNotAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
