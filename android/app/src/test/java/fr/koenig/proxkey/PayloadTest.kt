@@ -7,7 +7,7 @@ import org.junit.Test
 class PayloadTest {
     @Test
     fun build_longueur_et_champs() {
-        val keyId = byteArrayOf(0x63, 0x0d, 0xcd, 0x29)
+        val keyId = byteArrayOf(0x63, 0x0d, 0xcd.toByte(), 0x29)
         val tag = ByteArray(10) { it.toByte() }
         val p = Payload.build(keyId, 1000L, tag)
         assertEquals(19, p.size)
