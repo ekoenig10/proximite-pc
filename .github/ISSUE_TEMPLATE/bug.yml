@@ -1,0 +1,35 @@
+name: Bug
+description: Un comportement incorrect de l'APK ou de l'exe
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ne joignez **jamais** de clé d'appairage, HMAC, keystore ou capture du QR d'appairage.
+  - type: dropdown
+    id: composant
+    attributes:
+      label: Composant
+      options: [Exe Windows, APK Android, Les deux, Documentation / CI]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version (exe / APK)
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Étapes de reproduction
+    validations:
+      required: true
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Comportement attendu / obtenu
+    validations:
+      required: true

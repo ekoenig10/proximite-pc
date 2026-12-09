@@ -1,0 +1,57 @@
+# Changelog
+
+Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
+versionnement sémantique.
+
+## [1.2.2] - 2026-12-09
+
+### Sécurité
+
+- Suivi manuel des redirections HTTPS pour les mises à jour Android (refus https→http).
+- Effacement explicite de la clé en mémoire à la fermeture de la fenêtre d’appairage PC.
+
+## [1.2.1] - 2026-12-09
+
+### Ajouté
+
+- Journal local Android (niveaux, rotation, consultation / partage texte).
+- Journal Windows rotatif (`%APPDATA%\ble-proximite\journaux\`), niveaux info/debug, export CSV.
+
+## [1.2.0] - 2026-12-09
+
+### Ajouté
+
+- APK : émission ~100 ms, scan response PXK1, exemption batterie visible.
+- Exe : dédoublonnage advertising/scan response (~40 ms) pour taux et filtres.
+- Workflow Releases : APK + exe + `.sha256` + `version.json` compact.
+- Repli Drive APK 1.2.0 tant que GitHub n’est pas publié.
+
+## [1.1.3] - 2026-12-09
+
+### Corrigé
+
+- Réactivité PROCHE/LOIN, watcher BLE Active + SamplingInterval=0, thème en-tête.
+
+## [1.1.2] - 2026-12-09
+
+### Corrigé
+
+- Axe Y du graphe sur données visibles, logo, thème.
+
+## [1.1.1] - 2026-12-09
+
+### Ajouté
+
+- Seuils prudents (≤ 2 m = PROCHE, LOIN ~5 m), garde-fous verrouillage, calibrage 2/5/10 m.
+
+## [1.1.0] - 2026-12-09
+
+### Ajouté
+
+- Android Code Scanner, moteur Windows .NET 8, mises à jour version.json.
+
+## [1.0.0] - 2026-12-09
+
+### Ajouté
+
+- Première version publique locale : émission PXK1, verrouillage session, appairage QR.

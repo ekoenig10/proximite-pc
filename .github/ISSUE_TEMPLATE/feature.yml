@@ -1,0 +1,18 @@
+name: Demande de fonctionnalité
+description: Proposition d'amélioration
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Besoin concret
+      description: Quel problème cela résout-il pour vous ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposition
+    attributes:
+      label: Proposition
+    validations:
+      required: false

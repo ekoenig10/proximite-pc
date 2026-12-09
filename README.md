@@ -1,59 +1,85 @@
 # Proximité PC
 
-Détection de proximité BLE entre un téléphone Android (Samsung Galaxy S24 FE) et un PC Windows : verrouillage de session quand vous vous éloignez, rallumage d’écran / maintien éveillé au retour. Le **déverrouillage** reste Windows Hello (visage) — jamais par script.
+Outil personnel pour **verrouiller mon PC Windows** quand je m’éloigne avec mon téléphone (Samsung Galaxy S24 FE), via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
 
 Licence MIT — © 2026 Enzo Koenig.
 
-## Contenu
+![ProximitePC thème sombre](docs/img/exe-theme-sombre.png)
+
+![ProximitePC thème clair](docs/img/exe-theme-clair.png)
+
+## Installation
+
+### Téléphone (Android 12+)
+
+1. Télécharger l’APK (QR dans l’exe, ou [Drive APK 1.2.0](https://drive.google.com/file/d/1-0LP-K019lK9IpcrPH13G_92wIv51RGA/view?usp=drivesdk) — SHA-256 `1656560247052f16ae4fce06c0dbe0e949b1a2567771fdb935a12345eeb0087a`).
+2. Autoriser l’installation depuis cette source, puis ouvrir **Proximité PC**.
+3. Accorder l’émission Bluetooth et l’exemption batterie (sinon le débit tombe souvent vers ~1 annonce/s sur Samsung).
+
+### PC (Windows 10/11 x64)
+
+1. Copier `ProximitePC.exe` (portable, self-contained .NET 8) où vous voulez — **pas besoin d’installateur**.
+2. Lancer l’exe : mode **simulation** par défaut (aucune action réelle).
+3. Bouton **Afficher le QR d’appairage** → scanner avec le téléphone (ou coller la clé hex à la main).
+4. Calibrer (collé / 2 m / 5 m / 10 m), puis activer le **mode réel** seulement si les seuils vous conviennent.
+
+## Fonctionnement
+
+Le téléphone émet une annonce BLE **PXK1** (HMAC, compteur 30 s) ~toutes les **100 ms** (APK 1.2+), aussi en scan response. Le PC authentifie, dédoublonne les paires advertising/scan response (~40 ms), filtre le RSSI (Hampel, p75/p45, pente) et affiche :
+
+| État | Sens |
+|------|------|
+| **PROCHE** | Téléphone dans la zone « ≤ ~2 m » (seuils par défaut −72/−78) |
+| **HÉSITANT** | Entre PROCHE et LOIN |
+| **LOIN** | Au-delà d’environ **5 m** (seuil −88), confirmé ~4–5 s |
+| **PERDU** | Plus d’annonce authentifiée depuis N secondes |
+
+Garde-fous : PROCHE stable ≥ 5 s avant tout verrouillage ; ≤ 1 verrouillage / 2 min ; doute (non auth / PERDU / scanner KO) = **pas** de verrouillage.
+
+## Sécurité
+
+Voir [`docs/securite.md`](docs/securite.md) et [`docs/audit-securite.md`](docs/audit-securite.md).
+
+En bref : clé dans Keystore (Android) / DPAPI (Windows) ; comparaison HMAC en temps constant ; anti-rejeu ; **0 déverrouillage** ; journaux sans secret ; MAJ HTTPS + SHA-256 (+ même certificat APK).
+
+## Limites
+
+- Le RSSI n’est pas une distance métrique : corps, poche, multipath faussent les dBm.
+- Windows seulement (exe) ; Android 12+ (API 31+).
+- Un relais BLE court (~90 s) peut retarder un verrouillage ; il n’ouvre pas la session.
+- Vol du téléphone appairé = émetteur légitime entre de mauvaises mains.
+
+## FAQ
+
+**Le débit d’annonces est faible (~0,5/s).**  
+Vérifier l’exemption batterie Samsung et l’APK ≥ 1.2 (émission 100 ms). Le stack Windows ne livre pas toutes les trames radio.
+
+**L’exe et le téléphone ne s’appairent plus.**  
+Régénérer le QR sur le PC et rescanner (une nouvelle clé invalide l’ancienne).
+
+**Où sont les journaux ?**  
+PC : `%APPDATA%\ble-proximite\journaux\`. Android : bouton « Consulter le journal » (partage texte / presse-papiers).
+
+**Mises à jour GitHub ?**  
+`GITHUB_OWNER` est vide tant que le dépôt n’est pas publié → repli Drive pour l’APK. Voir [`docs/publication.md`](docs/publication.md).
+
+## Contenu du dépôt
 
 | Dossier | Rôle |
 |---------|------|
-| `android/` | Appli Kotlin `fr.koenig.proxkey` (émission BLE chiffrée PXK1) |
-| `windows/` | Appli .NET 8 WPF portable `ProximitePC` (scan BLE + graphe + actions) |
-| `docs/` | Protocole PXK1, sécurité, calibrage, publication |
-
-## Fonctionnement rapide
-
-1. Sur le PC : lancer `ProximitePC.exe` (simulation par défaut) → **Appairer** → QR `PXK1:…`
-2. Sur le téléphone : installer l’APK → scanner le QR (Google Code Scanner) ou saisie manuelle
-3. Le téléphone émet une annonce BLE chiffrée (HMAC) toutes les ~250 ms
-4. Le PC filtre le RSSI (Hampel + quantiles) et décide PROCHE / HÉSITANT / LOIN
-5. Activer le **mode réel** seulement après calibrage (confirmation demandée)
-
-## Réseau
-
-- **Android** : permission `INTERNET` **uniquement** pour vérifier / télécharger une mise à jour (`version.json` + APK). Aucune télémétrie, aucun autre appel réseau.
-- **Windows** : vérification optionnelle de mise à jour GitHub Releases (si `GITHUB_OWNER` / `GITHUB_REPO` renseignés). Pas de serveur HTTP local (éviterait une règle pare-feu / URL ACL admin sur profil domaine).
+| `android/` | Appli Kotlin `fr.koenig.proxkey` |
+| `windows/` | Appli .NET 8 WPF + tests |
+| `docs/` | Protocole, calibrage, réception, sécurité, publication |
 
 ## Build
 
-### Android (signé)
+- Android : `android/build.sh` + keystore hors dépôt (voir `android/README.md`).
+- Windows : `cd windows` puis `.\publier.ps1` → `windows/publish/ProximitePC.exe`.
 
-Toolchain utilisateur (JDK 17, Gradle 8.7, AGP 8.5.2). Keystore hors dépôt. Voir `android/README.md` et `android/build.sh`.
+## Contribution
 
-### Windows
+Voir [`CONTRIBUTING.md`](CONTRIBUTING.md). Signaler une vulnérabilité : [`SECURITY.md`](SECURITY.md).
 
-```powershell
-# SDK .NET 8 (niveau utilisateur)
-# puis :
-cd windows
-.\publier.ps1
-```
+## Licence
 
-Sortie : single-file self-contained `win-x64`, aucun runtime à installer.
-
-## Mise à jour
-
-Fichier `version.json` :
-
-```json
-{"versionCode":2,"versionName":"1.1","apkUrl":"…","sha256":"…","notes":"…"}
-```
-
-Les constantes `GITHUB_OWNER` / `GITHUB_REPO` sont vides par défaut (« source non configurée ») ; l’URL est aussi réglable dans l’UI. En attendant un dépôt public : lien Drive pour le QR APK.
-
-## Ce que ce projet ne fait pas
-
-- Pas de service Windows, pas de tâche planifiée, rien dans LogonUI
-- Pas de credential provider, pas de déverrouillage automatique
-- Pas de stockage de mot de passe
+[MIT](LICENSE).
