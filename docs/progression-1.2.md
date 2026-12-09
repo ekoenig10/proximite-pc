@@ -107,18 +107,28 @@ Preuve manuelle veille : `docs/test-verrouillage-sans-veille.md` + `tools/test-v
 
 | Bloc | Commit | État |
 |------|--------|------|
-| 1 — Ménage progression + gitignore publish-backup | `d7e0f51`+`20f223e` | OK |
-| 2 — SECURITY.md signalement GitHub Advisories | `7bd96a7` | OK (progression réparée UTF-8 ensuite) |
-| 3 — Build/test .NET Release | (ci-dessous) | OK — build 0 erreur / 22 warn CA ; tests 101/101 |
-| 4 — APK 1.3.1 emby-prod | | En cours |
-| 5 — Unicité versions | | Pending |
-| 6 — Signatures minisign hors dépôt | | Pending |
-| 7 — Scan gitleaks historique | | Pending |
-| 8 — Données personnelles doc | | Pending |
-| 9 — Rapport final | | Pending |
+| 1 — Ménage progression + gitignore publish-backup | d7e0f51+20f223e | OK |
+| 2 — SECURITY.md signalement GitHub Advisories | 7bd96a7 | OK |
+| 3 — Build/test .NET Release | preuve ci-dessous | OK — 0 err / 22 warn CA ; **101** tests |
+| 4 — APK 1.3.1 emby-prod | 10d00aa | OK — test+lint+detekt ; cert 14798e5c… ; SHA 4a0a081f… |
+| 5 — Unicité versions | eafa119 | OK — VersionConsistencyTests vert |
+| 6 — Signatures minisign hors dépôt | hors git | OK — ble-proximite/release-1.3.1/ ALL_SIGS_OK |
+| 7 — Scan gitleaks historique | 67ade9 | OK — 55 commits, no leaks |
+| 8 — Données personnelles doc | 985d67 | OK — entropie DPAPI laissée + documentée |
+| 9 — Rapport final | | OK — rien publié |
 
 ### Build .NET Release (preuve)
 
-- `dotnet build -c Release` : 0 erreur, 22 avertissements (CA1305 ~17, CA1870, CA1861, CA1859, CA1001) — non bloquants (WarningsNotAsErrors).
-- `dotnet test -c Release` : **101 réussis**, 0 échec, 0 ignoré.
+- dotnet build -c Release : 0 erreur, 22 avertissements (CA1305, CA1870, CA1861, CA1859, CA1001) — non bloquants.
+- dotnet test -c Release : **101 réussis**, 0 échec.
 
+### APK 1.3.1
+
+- ndroid/sortie/ProximitePC-1.3.1.apk SHA-256 4a0a081f15624c04ee56da3b48363f51410a57812d993d44b61749bec0ca8ff8
+- Certificat apksigner SHA-256 14798e5c030b27fd33782c307f59c21bbfb5816eec6eee94bc5774b81290c57e
+- Unit tests Android : 4 méthodes (debug+release).
+
+### Gitleaks
+
+- Binaire Outils-Dev/gitleaks v8.30.1 (zip SHA d29144de…2afc4e)
+- gitleaks git --log-opts=--all : **no leaks found** (55 commits)
