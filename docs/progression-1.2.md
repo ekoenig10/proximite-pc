@@ -8,8 +8,8 @@
 | P0.2 Durcir `release.yml` | `2de97c9` | Fait — SHA, perms read/write, wipe keystore, vérif tag exe+APK |
 | P0.3 Signature minisign | `4045dba` | Fait — Ed25519/NSec+BouncyCastle ; secret hors dépôt ; docs/signature-mises-a-jour.md |
 
-| P0.4 Une version | *(ce commit)* | Fait — 1.3.0 exe/APK/version.json + VersionConsistencyTests ; migration journal Détaillé ; bandes graphe vives |
-| Fixes journal/bandes | *(même commit)* | JournalLevelUserChosen ; bandes ARGB fixes vert/ambre/rouge ~8 % |
+| P0.4 Une version | `6440c34` | Fait — 1.3.0 exe/APK/version.json + VersionConsistencyTests ; migration journal Détaillé ; bandes graphe vives |
+| Fixes journal/bandes | `6440c34` | JournalLevelUserChosen ; bandes ARGB fixes vert/ambre/rouge ~8 % |
 
 | Partie | Commit | État |
 |--------|--------|------|
