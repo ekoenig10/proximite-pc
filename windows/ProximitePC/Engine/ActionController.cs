@@ -49,7 +49,7 @@ public sealed class WindowsSystemActions : ISystemActions
     }
 
     public void PreventSleep(bool prevent) =>
-        SetThreadExecutionState(prevent ? EsContinuous | EsSystemRequired | EsDisplayRequired : EsContinuous);
+        _ = SetThreadExecutionState(prevent ? EsContinuous | EsSystemRequired | EsDisplayRequired : EsContinuous);
 }
 
 /// <summary>

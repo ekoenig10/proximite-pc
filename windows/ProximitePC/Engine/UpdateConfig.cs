@@ -8,10 +8,12 @@ namespace ProximitePC.Engine;
 public static class UpdateConfig
 {
     /// <summary>Compte GitHub (paramètre unique, pas figé pour la publication).</summary>
+#pragma warning disable CA1707 // identifiant figé partagé avec Android UpdateConfig
     public const string GITHUB_OWNER = "ekoenig10";
 
     /// <summary>Nom du dépôt (par défaut proposé : proximite-pc).</summary>
     public const string GITHUB_REPO = "proximite-pc";
+#pragma warning restore CA1707
 
     /// <summary>
     /// Hôtes HTTPS autorisés pour version.json / APK / exe / redirections de téléchargement.

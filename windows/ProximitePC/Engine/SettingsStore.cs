@@ -128,7 +128,11 @@ public static class SettingsStore
             bool dirty = false;
             if (UpdateConfig.NeedsApkUrlMigration(s.ApkUrl))
             {
-                s.SyncApkUrlFromGithub();
+                // Sans compte saisi dans reglages.json : vider l'URL tierce (pas d'invention d'owner embarqué).
+                if (string.IsNullOrWhiteSpace(s.GithubOwner))
+                    s.ApkUrl = "";
+                else
+                    s.SyncApkUrlFromGithub();
                 dirty = true;
             }
             if (s.SanitizeAggressiveThresholds()) dirty = true;

@@ -19,7 +19,7 @@ public readonly record struct BleAdvertisement(
 /// <see cref="Engine.AdvertisementDeduper"/> apres authentification.
 /// Redemarre automatiquement apres une erreur. Evenements sur un thread du pool.
 /// </summary>
-public sealed class BleWatcher : IDisposable
+public sealed class BleWatcher : IBleAdvertisementSource
 {
     private const ushort PxkCompany = 0xFFFF;
 

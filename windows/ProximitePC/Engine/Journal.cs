@@ -12,7 +12,9 @@ public enum LogLevel
     /// <summary>Journal forensic complet (défaut 1.2.3).</summary>
     Detailed = 1,
     /// <summary>Alias historique de Detailed (reglages.json « Debug »).</summary>
+#pragma warning disable CA1069 // même valeur volontaire pour compat réglages
     Debug = 1,
+#pragma warning restore CA1069
 }
 
 public enum LogCategory

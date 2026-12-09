@@ -168,4 +168,16 @@ public class JournalTests
         Assert.Equal(LogLevel.Detailed, new ProximitySettings().JournalLevel);
         Assert.Equal((int)LogLevel.Detailed, (int)LogLevel.Debug);
     }
+
+    [Fact]
+    public void Migration_Info_vers_Detaille_si_non_choisi()
+    {
+        var s = new ProximitySettings { JournalLevel = LogLevel.Info, JournalLevelUserChosen = false };
+        Assert.True(SettingsStore.MigrateJournalLevelDefault(s));
+        Assert.Equal(LogLevel.Detailed, s.JournalLevel);
+
+        var kept = new ProximitySettings { JournalLevel = LogLevel.Info, JournalLevelUserChosen = true };
+        Assert.False(SettingsStore.MigrateJournalLevelDefault(kept));
+        Assert.Equal(LogLevel.Info, kept.JournalLevel);
+    }
 }

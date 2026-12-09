@@ -1,124 +1,72 @@
-﻿using System.Collections.Concurrent;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using ProximitePC.Ble;
 using ProximitePC.Engine;
+using ProximitePC.Services;
+using ProximitePC.ViewModels;
 using ProximitePC.Views;
 
 namespace ProximitePC;
 
 public partial class MainWindow : Window
 {
-    private static readonly SolidColorBrush GreenBrush = new(Color.FromRgb(0x3D, 0xDC, 0x84));
-    private static readonly SolidColorBrush AmberBrush = new(Color.FromRgb(0xFF, 0xB0, 0x20));
-    private static readonly SolidColorBrush RedBrush = new(Color.FromRgb(0xFF, 0x5C, 0x5C));
-    private static readonly SolidColorBrush GrayBrush = new(Color.FromRgb(0x8E, 0x98, 0xAD));
-
     private readonly Journal _journal = new();
-    private readonly DeviceAnon _deviceAnon = new();
-    private readonly BleWatcher _ble = new();
-    private readonly SignalSimulator _sim = new();
-    private readonly AdvertisementDeduper _deduper = new();
-    private readonly ConcurrentDictionary<ulong, double> _devices = new();
-    private readonly object _authLock = new();
-    private readonly List<string> _logLines = new();
+    private readonly JournalUiService _journalUi = new();
+    private readonly BleWatcher _bleWatcher = new();
+    private readonly ProximityRuntime _runtime;
     private readonly DispatcherTimer _timer;
-    private const int MaxUiLogLines = 2000;
-    private string _journalCategoryFilter = "";
 
     private ProximitySettings _settings;
-    private ProximityEngine _engine;
-    private ActionController _controller;
     private volatile PxkVerifier _verifier;
 
-    private double? _lastAuthT;
-    private double _lastRejectLogT = double.NegativeInfinity;
-    private ProximityState? _lastLoggedEtat;
-    private double _lastRateLogT = double.NegativeInfinity;
-    private volatile bool _scannerOk = true;
-    private string _scannerMsg = "démarrage…";
-    private bool _demo;
-    private double _demoStart;
-    private double _lastDemoSample = double.NegativeInfinity;
     private double _graphSpan = 60;
     private SampleFeed? _calFeed;
-    private EngineSnapshot? _lastSnap;
 
-    // Options de ligne de commande (verification visuelle ; n'affecte pas l'instance d'Enzo)
     private string? _capturePath;
     private bool _quitAfterCapture;
     private double _captureDelaySec = 8;
     private UiThemeKind? _captureThemeOverride;
     private bool _captureForceDemo;
-    private double? _forceRssi;
-    private bool _forcePerdu;
-    private double? _measureRateSec;
-    private string? _measureOutPath;
-    private long _measureAuthCount;
-    private long _measureUniqueCount;
-    private long _measureDupCount;
-    private double _measureStartT = double.NaN;
-    private bool _uiRefreshPending;
+    private double? _runtimeForceRssiAfterInit;
+    private bool _runtimeForcePerduAfterInit;
+    private double? _measureRateAfterInit;
+    private string? _measureOutAfterInit;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        var args = Environment.GetCommandLineArgs();
-        for (int i = 1; i < args.Length; i++)
-        {
-            if (args[i] == "--capture" && i + 1 < args.Length) _capturePath = args[++i];
-            else if (args[i] == "--capture-sortie" && i + 1 < args.Length) _capturePath = args[++i];
-            else if (args[i] == "--capture-theme" && i + 1 < args.Length)
-            {
-                var t = args[++i].Trim().ToLowerInvariant();
-                _captureThemeOverride = t is "clair" or "light" ? UiThemeKind.Light
-                    : t is "systeme" or "system" ? UiThemeKind.System
-                    : UiThemeKind.Dark;
-                _quitAfterCapture = true;
-                // Par défaut : signal réel (BLE). --demo force la démo.
-                if (_captureDelaySec >= 8) _captureDelaySec = 20;
-            }
-            else if (args[i] == "--capture-delay" && i + 1 < args.Length && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) _captureDelaySec = d;
-            else if (args[i] == "--quit-after-capture") _quitAfterCapture = true;
-            else if (args[i] == "--data-dir" && i + 1 < args.Length)
-                SettingsStore.SetDataDirectoryOverride(args[++i]);
-            else if (args[i] == "--force-rssi" && i + 1 < args.Length
-                     && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var fr))
-                _forceRssi = fr;
-            else if (args[i] == "--force-perdu") _forcePerdu = true;
-            else if (args[i] == "--measure-rate" && i + 1 < args.Length
-                     && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var mr))
-                _measureRateSec = mr;
-            else if (args[i] == "--measure-out" && i + 1 < args.Length) _measureOutPath = args[++i];
-        }
-        if (args.Contains("--demo")) _captureForceDemo = true;
-
+        ParseCommandLine();
         _settings = SettingsStore.Load();
         _journal.MinimumLevel = _settings.JournalLevel;
-        // Capture thème : n'écrit PAS reglages.json (override local uniquement).
         var themeToApply = _captureThemeOverride ?? _settings.Theme;
         ThemeApplier.Apply(themeToApply);
         WindowHelper.ApplyDarkTitleBar(this, themeToApply == UiThemeKind.Dark
             || (themeToApply == UiThemeKind.System && ThemeApplier.IsSystemDark()));
-        _engine = new ProximityEngine(_settings);
         _verifier = new PxkVerifier(DpapiKeyStore.Load());
-        _controller = new ActionController(new WindowsSystemActions(), msg => _journal.Write(LogLevel.Info, LogCategory.Fsm, msg));
-        // Mode réel jamais restauré depuis le disque : toujours simulation au démarrage.
+        _runtime = new ProximityRuntime(_bleWatcher, _journal, _settings, _verifier);
+        if (_runtimeForceRssiAfterInit is not null) _runtime.ForceRssi = _runtimeForceRssiAfterInit;
+        if (_runtimeForcePerduAfterInit) _runtime.ForcePerdu = true;
+        if (_measureRateAfterInit is not null) _runtime.MeasureRateSec = _measureRateAfterInit;
+        if (_measureOutAfterInit is not null) _runtime.MeasureOutPath = _measureOutAfterInit;
 
         _journal.LineWritten += line => Dispatcher.BeginInvoke(() => AppendLog(line));
-        _ble.Advertisement += OnAdvertisement;
-        _ble.StatusChanged += OnScannerStatus;
+        _runtime.SampleAcceptedForCalibration += rssi =>
+            Dispatcher.BeginInvoke(() => _calFeed?.Push(rssi));
+        _runtime.UiRefreshRequested += () => Dispatcher.BeginInvoke(() =>
+        {
+            _runtime.ClearUiRefreshPending();
+            Tick();
+        }, DispatcherPriority.Render);
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
-        FillThresholdBoxes(_settings);
+        MainWindowUiBinder.ApplyThresholdForm(SettingsUiService.Format(_settings),
+            TbEntree, TbSortie, TbLoin, TbConfirmLoin, TbConfirmTend, TbFenetre, TbPerdu, TbPente);
         GraphAutoScaleCheck.IsChecked = _settings.GraphAutoScale;
         ThemeCombo.SelectedIndex = themeToApply switch
         {
@@ -129,7 +77,7 @@ public partial class MainWindow : Window
         RefreshApkQr();
         RefreshKeyStatus();
         AutoStartCheck.IsChecked = AutoStart.IsEnabled();
-        RefreshUpdateUi();
+        ApplyUpdatePanel();
         UpdateModeBadge();
         JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Info ? 0 : 1;
         JournalCategoryCombo.SelectedIndex = 0;
@@ -137,6 +85,7 @@ public partial class MainWindow : Window
             _journal.Info(LogCategory.Sys, "seuils prudents actifs : ≤ 2 m = PROCHE, LOIN au-delà ~5 m (entrée/sortie/loin = "
                            + $"{_settings.EntreeProche:0}/{_settings.SortieProche:0}/{_settings.Loin:0} dBm)");
 
+        var args = Environment.GetCommandLineArgs();
         if (_captureForceDemo || args.Contains("--demo"))
         {
             DemoCheck.IsChecked = true;
@@ -145,7 +94,7 @@ public partial class MainWindow : Window
 
         _journal.Info(LogCategory.Sys, $"ProximitePC {UpdateChecker.CurrentVersion} démarré - MODE SIMULATION (aucune action réelle) - clé d'appairage : " +
                        (_verifier.HasKey ? "présente" : "absente") +
-                       $" - journal={LevelLabel(_settings.JournalLevel)} dossier={_journal.DirectoryPath}");
+                       $" - journal={SettingsUiService.LevelLabel(_settings.JournalLevel)} dossier={_journal.DirectoryPath}");
         _journal.Info(LogCategory.Sys, $"réglages : entrée={_settings.EntreeProche:0} sortie={_settings.SortieProche:0} loin={_settings.Loin:0} " +
                        $"fenêtre={_settings.FenetreSec:0.##}s confirm={_settings.ConfirmLoinSec:0.##}/{_settings.ConfirmTendanceSec:0.##}s " +
                        $"perdu={_settings.PerduApresSec:0.##}s pente={_settings.PenteTendance:0.##}");
@@ -158,23 +107,21 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             _timer.Start();
-            _ble.Start();
+            _runtime.StartBle();
             if (_captureForceDemo)
             {
                 DemoCheck.IsChecked = true;
                 SetDemo(true);
             }
-            if (_measureRateSec is not null)
+            if (_runtime.MeasureRateSec is not null)
             {
-                _measureStartT = MonoClock.Now;
-                _measureAuthCount = 0;
-                _journal.Write($"mesure annonces/s démarrée ({_measureRateSec:0} s)…");
-                var mt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_measureRateSec.Value) };
+                _runtime.StartMeasureRate();
+                var mt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_runtime.MeasureRateSec.Value) };
                 mt.Tick += (_, _) =>
                 {
                     mt.Stop();
-                    FinishMeasureRate();
-                    if (_quitAfterCapture || _measureOutPath is not null) Close();
+                    _runtime.FinishMeasureRate();
+                    if (_quitAfterCapture || _runtime.MeasureOutPath is not null) Close();
                 };
                 mt.Start();
             }
@@ -183,277 +130,63 @@ public partial class MainWindow : Window
         Closing += OnClosing;
     }
 
-    // ------------------------------------------------------------------ BLE
-
-    private void OnAdvertisement(BleAdvertisement a)
+    private void ParseCommandLine()
     {
-        _devices[a.Address] = a.T;
-        string anon = _deviceAnon.Hash(a.Address);
-        long tMs = (long)(a.T * 1000);
-
-        if (_demo)
+        var args = Environment.GetCommandLineArgs();
+        for (int i = 1; i < args.Length; i++)
         {
-            _journal.Detailed(LogCategory.Ble,
-                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=ignoré(démo) doublon=non");
-            return;
-        }
-
-        if (a.Pxk is null)
-        {
-            _journal.Detailed(LogCategory.Ble,
-                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=rejet(non-PXK1) doublon=non");
-            return;
-        }
-
-        var v = _verifier;
-        if (!v.HasKey)
-        {
-            _journal.Detailed(LogCategory.Ble,
-                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=rejet(sans-clé) doublon=non");
-            return;
-        }
-
-        var status = v.Verify(a.Pxk);
-        if (status == PxkStatus.Ok)
-        {
-            // Toute annonce authentifiée compte pour « signal vu » (PERDU / silence / garde-fous).
-            lock (_authLock) _lastAuthT = a.T;
-            if (_measureRateSec is not null) Interlocked.Increment(ref _measureAuthCount);
-
-            // Dedoublonnage : advertising + scan response d'un meme evenement (~< 40 ms,
-            // meme keyId+compteur) ne reinjectent pas le RSSI dans les filtres / le taux.
-            var dedup = _deduper.ConsiderPayload(a.Pxk, a.T);
-            bool dup = dedup == DedupOutcome.DuplicateIgnored;
-            _journal.Detailed(LogCategory.Ble,
-                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur={v.LastCounter} keyId={v.LastKeyIdHex} " +
-                $"auth=ok doublon={(dup ? "oui" : "non")}" +
-                (a.IsScanResponse ? " scanRsp" : ""));
-            if (dup)
+            if (args[i] == "--capture" && i + 1 < args.Length) _capturePath = args[++i];
+            else if (args[i] == "--capture-sortie" && i + 1 < args.Length) _capturePath = args[++i];
+            else if (args[i] == "--capture-theme" && i + 1 < args.Length)
             {
-                if (_measureRateSec is not null) Interlocked.Increment(ref _measureDupCount);
-                ScheduleUiRefresh();
-                return;
+                var t = args[++i].Trim().ToLowerInvariant();
+                _captureThemeOverride = t is "clair" or "light" ? UiThemeKind.Light
+                    : t is "systeme" or "system" ? UiThemeKind.System
+                    : UiThemeKind.Dark;
+                _quitAfterCapture = true;
+                if (_captureDelaySec >= 8) _captureDelaySec = 20;
             }
-
-            if (_measureRateSec is not null) Interlocked.Increment(ref _measureUniqueCount);
-            AcceptSample(a.T, a.Rssi);
-            ScheduleUiRefresh();
+            else if (args[i] == "--capture-delay" && i + 1 < args.Length && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) _captureDelaySec = d;
+            else if (args[i] == "--quit-after-capture") _quitAfterCapture = true;
+            else if (args[i] == "--data-dir" && i + 1 < args.Length)
+                SettingsStore.SetDataDirectoryOverride(args[++i]);
+            else if (args[i] == "--force-rssi" && i + 1 < args.Length
+                     && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var fr))
+                _runtimeForceRssiAfterInit = fr;
+            else if (args[i] == "--force-perdu") _runtimeForcePerduAfterInit = true;
+            else if (args[i] == "--measure-rate" && i + 1 < args.Length
+                     && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var mr))
+                _measureRateAfterInit = mr;
+            else if (args[i] == "--measure-out" && i + 1 < args.Length) _measureOutAfterInit = args[++i];
         }
-        else if (status is PxkStatus.HorsFenetre or PxkStatus.Rejeu or PxkStatus.HmacInvalide or PxkStatus.AutreCle or PxkStatus.Format)
-        {
-            _journal.Detailed(LogCategory.Ble,
-                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur={v.LastCounter} keyId={v.LastKeyIdHex} " +
-                $"auth=rejet({v.LastRejectReason}) doublon=non");
-            // limite le bruit info : au plus une ligne toutes les 30 s
-            double now = a.T;
-            if (now - _lastRejectLogT >= 30)
-            {
-                _lastRejectLogT = now;
-                _journal.Info(LogCategory.Ble, $"annonce PXK1 rejetée : {v.LastRejectReason} (total rejets : {v.Rejects})");
-            }
-        }
+        if (args.Contains("--demo")) _captureForceDemo = true;
     }
-
-    private void AcceptSample(double t, double rssi)
-    {
-        _engine.AddSample(t, rssi);
-        var feed = _calFeed;
-        if (feed is not null) Dispatcher.BeginInvoke(() => feed.Push(rssi));
-    }
-
-    private void ScheduleUiRefresh()
-    {
-        if (_uiRefreshPending) return;
-        _uiRefreshPending = true;
-        Dispatcher.BeginInvoke(() =>
-        {
-            _uiRefreshPending = false;
-            Tick();
-        }, DispatcherPriority.Render);
-    }
-
-    private void FinishMeasureRate()
-    {
-        double elapsed = MonoClock.Now - _measureStartT;
-        if (elapsed < 0.5) elapsed = _measureRateSec ?? 1;
-        double authPerSec = _measureAuthCount / elapsed;
-        double uniquePerSec = _measureUniqueCount / elapsed;
-        double dupPerSec = _measureDupCount / elapsed;
-        double rawPerSec = _ble.TotalReceived / elapsed;
-        double pxkPerSec = _ble.TotalPxkPayloads / elapsed;
-        string line =
-            $"mesure annonces/s : authentifiees={authPerSec:0.00}/s (n={_measureAuthCount}) ; " +
-            $"uniques={uniquePerSec:0.00}/s (n={_measureUniqueCount}) ; " +
-            $"doublons_ignores={dupPerSec:0.00}/s (n={_measureDupCount}, gap={AdvertisementDeduper.GapMs:0} ms) ; " +
-            $"filtres_echantillons={_engine.Evaluate(MonoClock.Now).Total} ; " +
-            $"payloads 0xFFFF={pxkPerSec:0.00}/s (n={_ble.TotalPxkPayloads}) ; " +
-            $"annonces BLE brutes={rawPerSec:0.00}/s (n={_ble.TotalReceived}) ; duree={elapsed:0.0}s";
-        _journal.Write(line);
-        if (_measureOutPath is not null)
-        {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_measureOutPath))!);
-                File.WriteAllText(_measureOutPath, line + Environment.NewLine);
-            }
-            catch { /* optionnel */ }
-        }
-    }
-
-    private void OnScannerStatus(bool ok, string message)
-    {
-        bool changed = ok != _scannerOk || message != _scannerMsg;
-        _scannerOk = ok;
-        _scannerMsg = message;
-        if (changed)
-            _journal.Info(LogCategory.Sys, ok ? "scanner BLE : " + message : "erreur scanner BLE / radio : " + message);
-    }
-
-    // ------------------------------------------------------------------ boucle
 
     private void Tick()
     {
+        _runtime.Tick();
+        var snap = _runtime.LastSnap;
+        if (snap is null) return;
         double now = MonoClock.Now;
-
-        if (_demo && !_forcePerdu && now - _lastDemoSample >= 0.25)
-        {
-            _lastDemoSample = now;
-            double rssi = _forceRssi ?? _sim.Next(now - _demoStart);
-            AcceptSample(now, rssi);
-            lock (_authLock) _lastAuthT = now;
-        }
-        else if (_demo && _forcePerdu)
-        {
-            lock (_authLock) _lastAuthT = null;
-        }
-
-        var snap = _engine.Evaluate(now);
-        _lastSnap = snap;
-        bool authenticated;
-        lock (_authLock)
-            authenticated = _demo || (_lastAuthT is not null && now - _lastAuthT.Value <= _settings.PerduApresSec);
-        bool scannerError = !_demo && !_scannerOk;
-        _controller.Process(snap, scannerError: scannerError, authenticated: authenticated);
-
-        _journal.Detailed(LogCategory.Filtre,
-            $"t_ms={(long)(now * 1000)} p75={snap.Haut?.ToString("0.0") ?? "–"} p45={snap.Bas?.ToString("0.0") ?? "–"} " +
-            $"pente={snap.Pente?.ToString("0.0") ?? "–"} n={snap.AnnoncesFenetre} hampel_rejet={snap.HampelRejects} " +
-            $"rssi_brut={snap.Dernier?.ToString("0.0") ?? "–"} decision={snap.Decision}");
-        _journal.Detailed(LogCategory.Fsm, _controller.DescribeFsmTick(snap, scannerError, authenticated));
-        _journal.Detailed(LogCategory.Graph,
-            $"t_ms={(long)(now * 1000)} rssi_brut={snap.Dernier?.ToString("0.0") ?? "–"} " +
-            $"rssi_filtre={snap.Haut?.ToString("0.0") ?? "–"} decision={snap.Decision} etat={snap.Etat}");
-
-        if (_lastLoggedEtat != snap.Etat)
-        {
-            _journal.Info(LogCategory.Fsm,
-                $"état UI {_lastLoggedEtat?.ToString() ?? "–"} → {snap.Etat} · " +
-                $"p75={snap.Haut?.ToString("0.0") ?? "–"} p45={snap.Bas?.ToString("0.0") ?? "–"} " +
-                $"pente={snap.Pente?.ToString("0.0") ?? "–"} n={snap.AnnoncesFenetre} " +
-                $"seuils={_settings.EntreeProche:0}/{_settings.SortieProche:0}/{_settings.Loin:0} fenêtre={_settings.FenetreSec:0.##}s");
-            _lastLoggedEtat = snap.Etat;
-        }
-        if (now - _lastRateLogT >= 30)
-        {
-            _lastRateLogT = now;
-            _journal.Detailed(LogCategory.Ble,
-                $"taux uniques={snap.AnnoncesParSec:0.00}/s échantillons={snap.Total} " +
-                $"auth_vus={_deduper.TotalSeen} uniques={_deduper.TotalUnique} doublons={_deduper.TotalDuplicates}");
-        }
-
-        foreach (var kv in _devices)
-            if (now - kv.Value > 30) _devices.TryRemove(kv.Key, out _);
-
-        UpdateUi(snap, now);
+        var vm = _runtime.BuildViewModel(snap, now);
+        MainWindowUiBinder.ApplyStatus(vm, StateText, DetailText, ScannerText, StateDot,
+            StSignal, StStability, StLockCountdown, StRate, StLast, StMinMax, StMean, StSlope,
+            StConfirm, StAuth, AuthIcon, StSource, StSilence, StRejects, StDevices, StTotal);
         DrawGraph(snap, now);
-    }
-
-    private void UpdateUi(EngineSnapshot s, double now)
-    {
-        double? authAge;
-        lock (_authLock) authAge = _lastAuthT is null ? null : now - _lastAuthT.Value;
-        bool authenticated = authAge is not null && authAge.Value <= _settings.PerduApresSec;
-
-        (string text, Brush brush) = s.Etat switch
-        {
-            ProximityState.Proche => ("PROCHE", GreenBrush),
-            ProximityState.Hesitant => ("HÉSITANT", AmberBrush),
-            ProximityState.Loin => ("LOIN", RedBrush),
-            ProximityState.Perdu => ("PERDU", RedBrush),
-            _ => ("RECHERCHE", GrayBrush),
-        };
-        StateText.Text = text;
-        StateText.Foreground = brush;
-        StateDot.Fill = brush;
-
-        string detail;
-        if (!_verifier.HasKey && !_demo)
-            detail = "Aucune clé d'appairage : appairez le téléphone (panneau Appairage).";
-        else if (s.Haut is null)
-            detail = s.Etat == ProximityState.Perdu
-                ? $"Plus de signal authentifié depuis {_settings.PerduApresSec:0} s."
-                : "En attente d'une annonce authentifiée du téléphone…";
-        else
-            detail = s.Etat switch
-            {
-                ProximityState.Proche => "Téléphone à proximité, signal stable.",
-                ProximityState.Hesitant => "Signal intermédiaire — ni proche ni loin confirmé.",
-                ProximityState.Loin => "Téléphone éloigné — verrouillage si la confirmation aboutit.",
-                ProximityState.Perdu => "Plus de signal authentifié.",
-                _ => $"Signal {s.Haut:0.0} dBm · {s.AnnoncesFenetre} mesures sur {_settings.FenetreSec:0} s.",
-            };
-        if (_controller.LastBlockReason is { } why) detail += " · LOIN sans action : " + why;
-        DetailText.Text = detail;
-
-        ScannerText.Text = _demo ? "signal de démonstration (Bluetooth ignoré)"
-            : _scannerOk ? "scanner BLE : " + _scannerMsg : "scanner BLE en erreur : " + _scannerMsg;
-        ScannerText.Foreground = _demo || _scannerOk ? GrayBrush : RedBrush;
-
-        var inv = CultureInfo.InvariantCulture;
-        StSignal.Text = s.Dernier is null ? "–" : $"{s.Dernier:0} dBm";
-        if (s.EcartType is null || s.AnnoncesFenetre < 3)
-            StStability.Text = s.Haut is null ? "–" : "en cours";
-        else if (s.EcartType <= 3)
-            StStability.Text = "stable";
-        else if (s.EcartType <= 6)
-            StStability.Text = "variable";
-        else
-            StStability.Text = "instable";
-        if (s.Etat is ProximityState.Perdu or ProximityState.Recherche || !s.SousLoin)
-            StLockCountdown.Text = "–";
-        else
-        {
-            double left = Math.Max(0, s.ConfirmRequis - s.ConfirmEcoule);
-            StLockCountdown.Text = left <= 0.05 ? "imminent" : $"{left:0.0} s";
-        }
-
-        StRate.Text = s.AnnoncesParSec.ToString("0.0", inv);
-        StLast.Text = s.Dernier is null ? "–" : $"{s.Dernier:0} dBm";
-        StMinMax.Text = s.Min is null ? "–" : $"{s.Min:0} / {s.Max:0}";
-        StMean.Text = s.Moyenne is null ? "–" : $"{s.Moyenne:0.0} ± {s.EcartType ?? 0:0.0}";
-        StSlope.Text = s.Pente is null ? "–" : $"{s.Pente:+0.0;-0.0;0.0} dB/s";
-        StConfirm.Text = s.SousLoin ? $"{s.ConfirmEcoule:0.0} / {s.ConfirmRequis:0} s" + (s.TendanceDescendante ? " ↓" : "") : "–";
-        StAuth.Text = authenticated ? "oui" : "non";
-        StAuth.ClearValue(TextBlock.ForegroundProperty);
-        AuthIcon.Fill = authenticated ? GreenBrush : GrayBrush;
-        StSource.Text = _demo ? "démo (simulé)" : authenticated ? "BLE chiffré PXK1" : "–";
-        StSilence.Text = s.SilenceSec is null ? "–" : $"{s.SilenceSec:0.0} s";
-        StRejects.Text = _verifier.Rejects.ToString();
-        StDevices.Text = _devices.Count(kv => now - kv.Value <= 10).ToString();
-        StTotal.Text = s.Total.ToString();
     }
 
     private void DrawGraph(EngineSnapshot s, double now)
     {
         string? msg = null;
+        var v = _runtime.Verifier;
         if (s.Echantillons == 0)
         {
-            msg = !_demo && !_verifier.HasKey ? "Aucune clé d'appairage - appairez le téléphone (panneau de droite)."
-                : !_demo && !_scannerOk ? "Scanner Bluetooth en erreur : " + _scannerMsg
+            msg = !_runtime.Demo && !v.HasKey ? "Aucune clé d'appairage - appairez le téléphone (panneau de droite)."
+                : !_runtime.Demo && !_runtime.ScannerOk ? "Scanner Bluetooth en erreur : " + _runtime.ScannerMsg
                 : "En attente d'annonces authentifiées du téléphone…";
         }
         GraphRenderer.Draw(GraphCanvas, new GraphData(
-            now, _graphSpan, _engine.GetSeries(now, _graphSpan + 1), _engine.GetHistory(now, _graphSpan + 1),
+            now, _graphSpan, _runtime.Engine.GetSeries(now, _graphSpan + 1), _runtime.Engine.GetHistory(now, _graphSpan + 1),
             _settings, msg, AutoScale: _settings.GraphAutoScale,
             ShowRaw: GraphShowRawCheck.IsChecked == true,
             ShowOutliers: GraphShowOutliersCheck.IsChecked == true));
@@ -463,12 +196,12 @@ public partial class MainWindow : Window
     {
         _settings.GraphAutoScale = GraphAutoScaleCheck.IsChecked == true;
         try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
-        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+        if (_runtime.LastSnap is not null) DrawGraph(_runtime.LastSnap, MonoClock.Now);
     }
 
     private void GraphSeries_Click(object sender, RoutedEventArgs e)
     {
-        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+        if (_runtime.LastSnap is not null) DrawGraph(_runtime.LastSnap, MonoClock.Now);
     }
 
     private void ThemeCombo_Changed(object sender, SelectionChangedEventArgs e)
@@ -498,40 +231,33 @@ public partial class MainWindow : Window
         }
         bool wantDark = kind == UiThemeKind.Dark || (kind == UiThemeKind.System && ThemeApplier.IsSystemDark());
         WindowHelper.ApplyDarkTitleBar(this, wantDark);
-        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+        if (_runtime.LastSnap is not null) DrawGraph(_runtime.LastSnap, MonoClock.Now);
     }
 
     private void GraphCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+        if (_runtime.LastSnap is not null) DrawGraph(_runtime.LastSnap, MonoClock.Now);
     }
 
     private void SpanButton_Click(object sender, RoutedEventArgs e)
     {
         _graphSpan = _graphSpan switch { 30 => 60, 60 => 120, _ => 30 };
         SpanButton.Content = $"Fenêtre : {_graphSpan:0} s";
-        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+        if (_runtime.LastSnap is not null) DrawGraph(_runtime.LastSnap, MonoClock.Now);
     }
 
     private void AppendLog(string line)
     {
-        _logLines.Add(line);
-        while (_logLines.Count > MaxUiLogLines) _logLines.RemoveAt(0);
+        _journalUi.Append(line);
         RefreshLogView(scrollToEnd: JournalAutoscrollCheck.IsChecked == true);
     }
 
     private void RefreshLogView(bool scrollToEnd)
     {
-        IEnumerable<string> lines = _logLines;
-        if (!string.IsNullOrEmpty(_journalCategoryFilter))
-            lines = _logLines.Where(l => l.Contains($"[{_journalCategoryFilter}]", StringComparison.OrdinalIgnoreCase));
-        LogText.Text = string.Join(Environment.NewLine, lines);
+        LogText.Text = _journalUi.BuildDisplayText();
         if (scrollToEnd)
             LogScroll.ScrollToEnd();
     }
-
-    private static string LevelLabel(LogLevel level) =>
-        level == LogLevel.Info ? "Info" : "Détaillé";
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {
@@ -545,20 +271,18 @@ public partial class MainWindow : Window
         _journal.Info(LogCategory.Sys, "alimentation / Bluetooth host : " + msg);
     }
 
-    // ------------------------------------------------------------------ mode reel / demo
-
     private void RealModeToggle_Click(object sender, RoutedEventArgs e)
     {
         if (RealModeToggle.IsChecked == true)
         {
-            if (_demo)
+            if (_runtime.Demo)
             {
                 MessageBox.Show(this, "Le mode réel est interdit avec le signal de démonstration.", "ProximitePC",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 RealModeToggle.IsChecked = false;
                 return;
             }
-            if (!_verifier.HasKey)
+            if (!_runtime.Verifier.HasKey)
             {
                 MessageBox.Show(this, "Appairez d'abord le téléphone : sans clé, aucun signal authentifié n'est possible.",
                     "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -577,12 +301,12 @@ public partial class MainWindow : Window
                 RealModeToggle.IsChecked = false;
                 return;
             }
-            _controller.SetRealMode(true);
+            _runtime.Controller.SetRealMode(true);
             _journal.Info(LogCategory.Ui, "interrupteur mode : simulation → réel (confirmé)");
         }
         else
         {
-            _controller.SetRealMode(false);
+            _runtime.Controller.SetRealMode(false);
             _journal.Info(LogCategory.Ui, "interrupteur mode : réel → simulation");
         }
         UpdateModeBadge();
@@ -590,7 +314,7 @@ public partial class MainWindow : Window
 
     private void UpdateModeBadge()
     {
-        bool real = _controller.RealMode;
+        bool real = _runtime.Controller.RealMode;
         RealModeToggle.IsChecked = real;
         RealModeToggle.Content = "Mode réel (verrouille le PC)";
         SimulationBadge.Visibility = real ? Visibility.Collapsed : Visibility.Visible;
@@ -600,92 +324,29 @@ public partial class MainWindow : Window
 
     private void SetDemo(bool on)
     {
-        if (on == _demo) return;
-        if (on && _controller.RealMode)
-        {
-            _controller.SetRealMode(false);
-            UpdateModeBadge();
-        }
-        _demo = on;
+        bool wasReal = _runtime.Controller.RealMode;
+        _runtime.SetDemo(on);
+        if (on && wasReal) UpdateModeBadge();
         RealModeToggle.IsEnabled = !on;
-        _engine.Reset();
-        _controller = RecreateController();
-        _demoStart = MonoClock.Now;
-        _journal.Info(LogCategory.Ui, on
-            ? "signal de démonstration ACTIVÉ (aucune annonce Bluetooth prise en compte)"
-            : "signal de démonstration désactivé");
     }
-
-    private ActionController RecreateController()
-    {
-        _controller.Shutdown();
-        var c = new ActionController(new WindowsSystemActions(), msg => _journal.Write(LogLevel.Info, LogCategory.Fsm, msg));
-        return c;
-    }
-
-    // ------------------------------------------------------------------ seuils
-
-    private void FillThresholdBoxes(ProximitySettings s)
-    {
-        string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
-        TbEntree.Text = F(s.EntreeProche);
-        TbSortie.Text = F(s.SortieProche);
-        TbLoin.Text = F(s.Loin);
-        TbConfirmLoin.Text = F(s.ConfirmLoinSec);
-        TbConfirmTend.Text = F(s.ConfirmTendanceSec);
-        TbFenetre.Text = F(s.FenetreSec);
-        TbPerdu.Text = F(s.PerduApresSec);
-        TbPente.Text = F(s.PenteTendance);
-    }
-
-    private static bool TryNum(string text, out double value) =>
-        double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 
     private void ApplyThresholds_Click(object sender, RoutedEventArgs e)
     {
-        var c = _settings.Clone();
-        var fields = new (string Name, string Text, Action<double> Set)[]
-        {
-            ("Seuil proche", TbEntree.Text, v => c.EntreeProche = v),
-            ("Seuil de sortie", TbSortie.Text, v => c.SortieProche = v),
-            ("Seuil loin", TbLoin.Text, v => c.Loin = v),
-            ("Confirmation LOIN", TbConfirmLoin.Text, v => c.ConfirmLoinSec = v),
-            ("Confirmation tendance", TbConfirmTend.Text, v => c.ConfirmTendanceSec = v),
-            ("Fenêtre d'estimation", TbFenetre.Text, v => c.FenetreSec = v),
-            ("Considéré perdu après", TbPerdu.Text, v => c.PerduApresSec = v),
-            ("Pente de tendance", TbPente.Text, v => c.PenteTendance = v),
-        };
-        foreach (var f in fields)
-        {
-            if (!TryNum(f.Text, out var v))
-            {
-                ShowThresholdMsg($"{f.Name} : nombre invalide.");
-                return;
-            }
-            f.Set(v);
-        }
-        var err = c.Validate();
+        var form = MainWindowUiBinder.ReadThresholdForm(
+            TbEntree, TbSortie, TbLoin, TbConfirmLoin, TbConfirmTend, TbFenetre, TbPerdu, TbPente);
+        var err = SettingsUiService.TryParseThresholds(form, _settings, out var parsed);
         if (err is not null)
         {
             ShowThresholdMsg(err);
             return;
         }
-        SetSettings(c, "seuils appliqués");
+        SetSettings(parsed, "seuils appliqués");
         ShowThresholdMsg(null);
     }
 
     private void ResetThresholds_Click(object sender, RoutedEventArgs e)
     {
-        var d = new ProximitySettings
-        {
-            ApkUrl = _settings.ApkUrl,
-            GithubOwner = _settings.GithubOwner,
-            GithubRepo = _settings.GithubRepo,
-            Theme = _settings.Theme,
-            GraphAutoScale = _settings.GraphAutoScale,
-            JournalLevel = _settings.JournalLevel,
-        };
-        SetSettings(d, "seuils remis par défaut");
+        SetSettings(SettingsUiService.CreateDefaultPreservingMeta(_settings), "seuils remis par défaut");
         ShowThresholdMsg(null);
     }
 
@@ -693,15 +354,13 @@ public partial class MainWindow : Window
     {
         var old = _settings;
         _settings = s;
-        _engine.UpdateSettings(s);
-        FillThresholdBoxes(s);
+        _runtime.Settings = s;
+        _runtime.ApplySettings(s);
+        MainWindowUiBinder.ApplyThresholdForm(SettingsUiService.Format(s),
+            TbEntree, TbSortie, TbLoin, TbConfirmLoin, TbConfirmTend, TbFenetre, TbPerdu, TbPente);
         try { SettingsStore.Save(s); }
         catch (Exception ex) { _journal.Exception("échec d'enregistrement des réglages", ex); }
-        _journal.Info(LogCategory.Ui,
-            $"{logText} : entrée {old.EntreeProche:0.##}→{s.EntreeProche:0.##}, sortie {old.SortieProche:0.##}→{s.SortieProche:0.##}, " +
-            $"loin {old.Loin:0.##}→{s.Loin:0.##} dBm, confirm {old.ConfirmLoinSec:0.##}→{s.ConfirmLoinSec:0.##}/" +
-            $"{old.ConfirmTendanceSec:0.##}→{s.ConfirmTendanceSec:0.##} s, fenêtre {old.FenetreSec:0.##}→{s.FenetreSec:0.##} s, " +
-            $"perdu {old.PerduApresSec:0.##}→{s.PerduApresSec:0.##} s, pente {old.PenteTendance:0.##}→{s.PenteTendance:0.##} dB/s");
+        _journal.Info(LogCategory.Ui, SettingsUiService.SettingsChangeLog(logText, old, s));
     }
 
     private void ShowThresholdMsg(string? msg)
@@ -710,24 +369,22 @@ public partial class MainWindow : Window
         ThresholdMsg.Visibility = msg is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    // ------------------------------------------------------------------ calibrage
-
     private void Calibrate_Click(object sender, RoutedEventArgs e)
     {
-        if (_demo)
+        if (_runtime.Demo)
         {
             MessageBox.Show(this, "Désactivez le signal de démonstration : le calibrage exige le vrai signal du téléphone.",
                 "Calibrage", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        if (!_verifier.HasKey)
+        if (!_runtime.Verifier.HasKey)
         {
             MessageBox.Show(this, "Appairez d'abord le téléphone : le calibrage utilise uniquement le signal authentifié.",
                 "Calibrage", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        _controller.Suspended = true; // aucune action pendant l'assistant (2 m = LOIN)
+        _runtime.SuspendController(true);
         var feed = new SampleFeed();
         _calFeed = feed;
         _journal.Info(LogCategory.Ui, "assistant de calibrage ouvert (actions suspendues)");
@@ -735,7 +392,7 @@ public partial class MainWindow : Window
             msg => _journal.Info(LogCategory.Ui, msg)) { Owner = this };
         bool? ok = win.ShowDialog();
         _calFeed = null;
-        _controller.Suspended = false;
+        _runtime.SuspendController(false);
 
         if (ok == true && win.Result is { } result)
         {
@@ -751,14 +408,12 @@ public partial class MainWindow : Window
         }
     }
 
-    // ------------------------------------------------------------------ appairage / APK
-
     private void RefreshKeyStatus()
     {
-        KeyStatus.Text = _verifier.HasKey
+        KeyStatus.Text = _runtime.Verifier.HasKey
             ? "Clé d'appairage : présente (chiffrée DPAPI)"
             : "Clé d'appairage : ABSENTE - appairez le téléphone";
-        KeyStatus.Foreground = _verifier.HasKey ? GreenBrush : AmberBrush;
+        KeyStatus.Foreground = _runtime.Verifier.HasKey ? UiBrushes.Green : UiBrushes.Amber;
     }
 
     private void Pair_Click(object sender, RoutedEventArgs e)
@@ -786,33 +441,20 @@ public partial class MainWindow : Window
         }
 
         _verifier = new PxkVerifier(key);
-        _engine.Reset();
-        lock (_authLock) _lastAuthT = null;
+        _runtime.Verifier = _verifier;
+        _runtime.ResetEngineAfterKeyChange();
         RefreshKeyStatus();
         string keyId = Convert.ToHexString(PxkVerifier.ComputeKeyId(key)).ToLowerInvariant();
         _journal.Info(LogCategory.Ui, $"nouvelle clé d'appairage générée et enregistrée (DPAPI) ; clé présente keyId={keyId} ; QR affiché");
 
-        var win = new PairingWindow(key, () =>
-        {
-            lock (_authLock) return _lastAuthT is not null && MonoClock.Now - _lastAuthT.Value <= 8;
-        }) { Owner = this };
+        var win = new PairingWindow(key, () => _runtime.IsAuthenticatedWithin(8)) { Owner = this };
         win.ShowDialog();
         Array.Clear(key);
         _journal.Info(LogCategory.Ui, "fenêtre d'appairage fermée (QR masqué) ; clé présente");
     }
 
-    private void RefreshUpdateUi()
-    {
-        var majOk = UpdateConfig.IsConfigured(_settings);
-        UpdateButton.IsEnabled = true; // toujours cliquable : guide vers la config si besoin
-        UpdateButton.ToolTip = majOk
-            ? "Interroge la dernière release GitHub (une seule requête HTTPS)."
-            : "Compte GitHub non configuré — cliquer pour renseigner le compte.";
-        VersionText.Text = $"ProximitePC {UpdateChecker.CurrentVersion} · mises à jour : " +
-                           (majOk
-                               ? $"{UpdateConfig.EffectiveOwner(_settings)}/{UpdateConfig.EffectiveRepo(_settings)}"
-                               : "Compte GitHub non configuré");
-    }
+    private void ApplyUpdatePanel() =>
+        MainWindowUiBinder.ApplyUpdatePanel(UpdateUiService.BuildPanel(_settings), UpdateButton, VersionText);
 
     private void RefreshApkQr()
     {
@@ -860,7 +502,7 @@ public partial class MainWindow : Window
         _settings = s;
         try { SettingsStore.Save(s); } catch { /* non bloquant */ }
         RefreshApkQr();
-        RefreshUpdateUi();
+        ApplyUpdatePanel();
         _journal.Write("compte GitHub enregistré pour les Releases (APK / mises à jour)");
     }
 
@@ -916,8 +558,6 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
-
-    // ------------------------------------------------------------------ application
 
     private void AutoStart_Click(object sender, RoutedEventArgs e)
     {
@@ -1015,9 +655,9 @@ public partial class MainWindow : Window
         try
         {
             double now = MonoClock.Now;
-            var raw = _engine.GetSeries(now, _graphSpan + 1);
-            var hist = _engine.GetHistory(now, _graphSpan + 1);
-            var decision = _lastSnap?.Decision ?? _engine.CurrentDecision;
+            var raw = _runtime.Engine.GetSeries(now, _graphSpan + 1);
+            var hist = _runtime.Engine.GetHistory(now, _graphSpan + 1);
+            var decision = _runtime.LastSnap?.Decision ?? _runtime.Engine.CurrentDecision;
             var path = Path.Combine(_journal.DirectoryPath,
                 $"graphe-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
             Journal.ExportGraphCsv(path, now, raw, hist, decision);
@@ -1047,22 +687,20 @@ public partial class MainWindow : Window
         s.JournalLevelUserChosen = true;
         _settings = s;
         try { SettingsStore.Save(s); } catch { /* optionnel */ }
-        _journal.Info(LogCategory.Ui, $"niveau de journal : {LevelLabel(old)} → {LevelLabel(level)}");
+        _journal.Info(LogCategory.Ui, $"niveau de journal : {SettingsUiService.LevelLabel(old)} → {SettingsUiService.LevelLabel(level)}");
     }
 
     private void JournalCategory_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded) return;
         if (JournalCategoryCombo.SelectedItem is ComboBoxItem item)
-            _journalCategoryFilter = item.Tag as string ?? "";
+            _journalUi.CategoryFilter = item.Tag as string ?? "";
         else
-            _journalCategoryFilter = "";
+            _journalUi.CategoryFilter = "";
         RefreshLogView(scrollToEnd: JournalAutoscrollCheck.IsChecked == true);
         _journal.Info(LogCategory.Ui, "filtre catégorie journal : " +
-            (string.IsNullOrEmpty(_journalCategoryFilter) ? "toutes" : _journalCategoryFilter));
+            (string.IsNullOrEmpty(_journalUi.CategoryFilter) ? "toutes" : _journalUi.CategoryFilter));
     }
-
-    // ------------------------------------------------------------------ capture (verification visuelle)
 
     private void ScheduleCapture()
     {
@@ -1086,14 +724,12 @@ public partial class MainWindow : Window
         t.Start();
     }
 
-    // ------------------------------------------------------------------ fermeture
-
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _timer.Stop();
         try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { /* optionnel */ }
-        _ble.Dispose();
-        _controller.Shutdown();
+        _bleWatcher.Dispose();
+        _runtime.ShutdownController();
         _journal.Info(LogCategory.Sys, "ProximitePC arrêté");
         _journal.Flush(TimeSpan.FromSeconds(2));
         _journal.Dispose();
