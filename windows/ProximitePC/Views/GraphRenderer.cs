@@ -26,10 +26,24 @@ public static class GraphRenderer
     public const double AutoMarginDb = 2;
     public const double LabelMinGapPx = 14;
 
-    // Bandes ≤ ~8 % d'opacité (0x14 ≈ 8 %)
-    private static readonly Brush BandProche = Frozen(Color.FromArgb(0x14, 0x2A, 0x9D, 0x8F));
-    private static readonly Brush BandHesitant = Frozen(Color.FromArgb(0x12, 0xC4, 0x8B, 0x40));
-    private static readonly Brush BandLoin = Frozen(Color.FromArgb(0x14, 0xC0, 0x4B, 0x4B));
+    // Bandes neutres 6–8 % (vert / ambre / rouge thème — pas de teinte brune/teal)
+    private static Brush BandProcheBrush() => AlphaBrush("GreenBrush", 0x14, 0x3D, 0xDC, 0x84);
+    private static Brush BandHesitantBrush() => AlphaBrush("AmberBrush", 0x12, 0xFF, 0xB0, 0x20);
+    private static Brush BandLoinBrush() => AlphaBrush("RedBrush", 0x14, 0xFF, 0x6B, 0x6B);
+
+    private static Brush AlphaBrush(string key, byte a, byte r, byte g, byte b)
+    {
+        try
+        {
+            if (Application.Current?.Resources[key] is SolidColorBrush br)
+            {
+                var c = br.Color;
+                return Frozen(Color.FromArgb(a, c.R, c.G, c.B));
+            }
+        }
+        catch { /* fallback */ }
+        return Frozen(Color.FromArgb(a, r, g, b));
+    }
     private static readonly Brush GreenLine = Frozen(Color.FromRgb(0x3D, 0xDC, 0x84));
     private static readonly Brush RedLine = Frozen(Color.FromRgb(0xFF, 0x6B, 0x6B));
     private static readonly Brush RawFill = Frozen(Color.FromRgb(0x6B, 0x8C, 0xAE));
@@ -115,18 +129,18 @@ public static class GraphRenderer
         if (s.EntreeProche < yMax)
         {
             double yEnd = s.EntreeProche > yMin ? Y(s.EntreeProche) : y1;
-            AddRect(c, x0, y0, pw, Math.Max(0, yEnd - y0), BandProche);
+            AddRect(c, x0, y0, pw, Math.Max(0, yEnd - y0), BandProcheBrush());
         }
         if (s.Loin < yMax && s.EntreeProche > yMin)
         {
             double yA = Math.Max(y0, s.EntreeProche <= yMax ? Y(s.EntreeProche) : y0);
             double yB = Math.Min(y1, s.Loin >= yMin ? Y(s.Loin) : y1);
-            AddRect(c, x0, yA, pw, Math.Max(0, yB - yA), BandHesitant);
+            AddRect(c, x0, yA, pw, Math.Max(0, yB - yA), BandHesitantBrush());
         }
         if (s.Loin > yMin)
         {
             double yStart = s.Loin < yMax ? Y(s.Loin) : y0;
-            AddRect(c, x0, yStart, pw, Math.Max(0, y1 - yStart), BandLoin);
+            AddRect(c, x0, yStart, pw, Math.Max(0, y1 - yStart), BandLoinBrush());
         }
 
         double stepDb = (yMax - yMin) <= 16 ? 2 : (yMax - yMin) <= 40 ? 5 : 10;

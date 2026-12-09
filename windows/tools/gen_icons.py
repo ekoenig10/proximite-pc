@@ -38,15 +38,22 @@ def draw_glyph(
     cy: float | None = None,
     scale: float = 1.0,
 ) -> None:
-    if cx is None:
-        cx = size / 2
+    """Dessine cadenas + onde, centrés ensemble (bbox commune)."""
     if cy is None:
         cy = size / 2
     s = size * scale
     sw = max(1.5, s * (2.0 / 24.0))
 
+    # Géométrie relative au centre du cadenas, puis recentrage du motif complet.
     arch_w = s * 0.34
     arch_h = s * 0.28
+    bw, bh = s * 0.52, s * 0.42
+    wave_len = s * 0.22
+    wave_gap = s * 0.06
+    if cx is None:
+        # Centre optique du glyphe (cadenas + onde), pas seulement du cadenas.
+        cx = size / 2 - (wave_gap + wave_len) / 2
+
     arch_top = cy - s * 0.38
     body_top = cy - s * 0.08
     x0, x1 = cx - arch_w / 2, cx + arch_w / 2
@@ -55,7 +62,6 @@ def draw_glyph(
     bbox = [x0 - sw / 2, arch_top, x1 + sw / 2, arch_top + arch_h]
     draw.arc(bbox, 200, 340, fill=color, width=int(round(sw)))
 
-    bw, bh = s * 0.52, s * 0.42
     body = [cx - bw / 2, body_top, cx + bw / 2, body_top + bh]
     radius = max(1, int(s * 0.06))
     draw.rounded_rectangle(body, radius=radius, outline=color, width=int(round(sw)))
@@ -76,16 +82,45 @@ def draw_glyph(
             width=max(1, int(sw * 0.7)),
         )
 
-    wx = cx + bw / 2 + s * 0.06
+    wx = cx + bw / 2 + wave_gap
     wy = cy + s * 0.02
     pts = []
     for i in range(12):
         t = i / 11
-        x = wx + t * s * 0.22
+        x = wx + t * wave_len
         y = wy + math.sin(t * math.pi) * (-s * 0.10)
         pts.append((x, y))
     if len(pts) >= 2:
         draw.line(pts, fill=color, width=int(round(sw)), joint="curve")
+
+
+def draw_glyph_16(draw: ImageDraw.ImageDraw, color=WHITE) -> None:
+    """Icône 16×16 pixel-perfect (coordonnées entières, pas un downscale 256)."""
+    # Fond déjà peint. Glyphe blanc centré : cadenas 7×8 + onde 4 px.
+    # Cadenas corps (x=3..9, y=6..13), anse (x=4,8 y=3..6), onde (x=11..14, y=8..10).
+    # Anse
+    draw.point((4, 4), fill=color)
+    draw.point((4, 5), fill=color)
+    draw.point((5, 3), fill=color)
+    draw.point((6, 3), fill=color)
+    draw.point((7, 3), fill=color)
+    draw.point((8, 4), fill=color)
+    draw.point((8, 5), fill=color)
+    # Corps
+    for x in range(3, 10):
+        draw.point((x, 6), fill=color)
+        draw.point((x, 13), fill=color)
+    for y in range(7, 13):
+        draw.point((3, y), fill=color)
+        draw.point((9, y), fill=color)
+    # Serrure
+    draw.point((6, 9), fill=color)
+    draw.point((6, 10), fill=color)
+    # Onde (à droite, motif centré globalement ~x 3..14)
+    draw.point((11, 9), fill=color)
+    draw.point((12, 8), fill=color)
+    draw.point((13, 9), fill=color)
+    draw.point((14, 10), fill=color)
 
 
 def make_app_icon(size: int, simplified: bool | None = None) -> Image.Image:
@@ -95,7 +130,10 @@ def make_app_icon(size: int, simplified: bool | None = None) -> Image.Image:
     draw = ImageDraw.Draw(img)
     rr = max(2, int(size * 0.18))
     draw.rounded_rectangle([0, 0, size - 1, size - 1], radius=rr, fill=BG)
-    draw_glyph(draw, size, simplified=simplified, color=WHITE, scale=0.78)
+    if size == 16:
+        draw_glyph_16(draw, color=WHITE)
+    else:
+        draw_glyph(draw, size, simplified=simplified, color=WHITE, scale=0.78)
     return img
 
 

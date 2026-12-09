@@ -39,9 +39,15 @@
                                    Text="En attente d'une annonce authentifiée du téléphone…"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="16,0,0,0">
-                        <ToggleButton x:Name="RealModeToggle" Style="{StaticResource SwitchToggle}"
-                                      Content="Simulation" Click="RealModeToggle_Click"
-                                      ToolTip="Simulation : actions journalisées. Réel : verrouille la session au LOIN confirmé."/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Border x:Name="SimulationBadge" Background="#33FFB020" BorderBrush="#FFB020" BorderThickness="1"
+                                    CornerRadius="3" Padding="8,3" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <TextBlock Text="SIMULATION" FontSize="11" FontWeight="SemiBold" Foreground="#FFB020"/>
+                            </Border>
+                            <ToggleButton x:Name="RealModeToggle" Style="{StaticResource SwitchToggle}"
+                                          Content="Mode réel (verrouille le PC)" Click="RealModeToggle_Click"
+                                          ToolTip="Éteint = simulation (aucune action). Allumé = mode réel : verrouille la session au LOIN confirmé."/>
+                        </StackPanel>
                         <TextBlock x:Name="ScannerText" Style="{StaticResource Dim}" Margin="0,8,0,0" HorizontalAlignment="Right"
                                    Text="scanner : …" TextAlignment="Right"/>
                     </StackPanel>
@@ -125,18 +131,38 @@
                             <TextBlock Text="Journal" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <TextBlock Text="Niveau" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <ComboBox x:Name="JournalLevelCombo" Width="90" SelectionChanged="JournalLevel_Changed">
+                                <ComboBox x:Name="JournalLevelCombo" Width="100" SelectionChanged="JournalLevel_Changed">
                                     <ComboBoxItem Content="Info"/>
-                                    <ComboBoxItem Content="Debug"/>
+                                    <ComboBoxItem Content="Détaillé"/>
                                 </ComboBox>
-                                <Button Content="Dossier journaux" Margin="8,0,0,0" Padding="10,2" Click="OpenLog_Click"
+                                <TextBlock Text="Cat." Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="8,0,6,0"/>
+                                <ComboBox x:Name="JournalCategoryCombo" Width="88" SelectionChanged="JournalCategory_Changed">
+                                    <ComboBoxItem Content="Toutes" Tag=""/>
+                                    <ComboBoxItem Content="ble" Tag="ble"/>
+                                    <ComboBoxItem Content="filtre" Tag="filtre"/>
+                                    <ComboBoxItem Content="fsm" Tag="fsm"/>
+                                    <ComboBoxItem Content="ui" Tag="ui"/>
+                                    <ComboBoxItem Content="sys" Tag="sys"/>
+                                    <ComboBoxItem Content="err" Tag="err"/>
+                                    <ComboBoxItem Content="graph" Tag="graph"/>
+                                </ComboBox>
+                                <CheckBox x:Name="JournalAutoscrollCheck" Content="Défilement auto" IsChecked="True"
+                                          Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                <Button Content="Dossier" Margin="8,0,0,0" Padding="10,2" Click="OpenLog_Click"
                                         ToolTip="%APPDATA%\ble-proximite\journaux\"/>
-                                <Button Content="Exporter CSV" Margin="6,0,0,0" Padding="10,2" Click="ExportCsv_Click"/>
+                                <Button Content="CSV journal" Margin="6,0,0,0" Padding="10,2" Click="ExportCsv_Click"/>
+                                <Button Content="CSV graphe" Margin="6,0,0,0" Padding="10,2" Click="ExportGraphCsv_Click"
+                                        ToolTip="Mêmes points que le graphe (horodatage, RSSI brut/filtré, décision)"/>
                             </StackPanel>
                         </Grid>
-                        <TextBlock x:Name="LogText" FontFamily="Cascadia Mono, Consolas" FontSize="12"
-                                   Foreground="{DynamicResource DimBrush}" TextWrapping="NoWrap"
-                                   TextTrimming="CharacterEllipsis" Height="84"/>
+                        <ScrollViewer x:Name="LogScroll" Height="160" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Auto">
+                            <TextBox x:Name="LogText" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                                     Foreground="{DynamicResource DimBrush}" Background="Transparent"
+                                     BorderThickness="0" IsReadOnly="True" TextWrapping="NoWrap"
+                                     AcceptsReturn="True" HorizontalScrollBarVisibility="Disabled"
+                                     VerticalScrollBarVisibility="Disabled"/>
+                        </ScrollViewer>
                     </StackPanel>
                 </Expander>
             </Grid>
@@ -158,7 +184,7 @@
 
                     <TextBlock Text="Mode" Style="{StaticResource SectionTitle}"/>
                     <TextBlock x:Name="RealModeHint" Style="{StaticResource Dim}"
-                               Text="L'interrupteur en haut à droite bascule Simulation / Réel. En mode réel : verrouillage de session + extinction de l'écran au LOIN ; écran rallumé au retour. Jamais de déverrouillage."/>
+                               Text="Interrupteur « Mode réel (verrouille le PC) » : éteint = simulation (badge SIMULATION). Allumé = verrouillage de session + extinction d'écran au LOIN ; écran rallumé au retour. Jamais de déverrouillage."/>
                     <CheckBox x:Name="DemoCheck" Content="Signal de démonstration (sans téléphone)" Margin="0,10,0,0"
                               Click="DemoCheck_Click"/>
 
