@@ -1,0 +1,12 @@
+{
+  "description": "Vecteurs PXK1 partagés C# / Kotlin. Clé de TEST uniquement — jamais en production.",
+  "vectors": [
+    {
+      "name": "counter-1000-key-0to31",
+      "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "counter": 1000,
+      "tagHex": "e27bb8df625fd493609c",
+      "payloadHex": "01630dcd29000003e8e27bb8df625fd493609c"
+    }
+  ]
+}

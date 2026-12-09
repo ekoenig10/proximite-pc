@@ -63,6 +63,19 @@ object KeyVault {
         return mac.doFinal().copyOf(10)
     }
 
+    /**
+     * HMAC de test / vecteurs partagés (clé brute). Ne pas utiliser en production :
+     * le chemin normal passe par le Keystore non exportable.
+     */
+    fun computeTag(rawKey: ByteArray, counter: Long): ByteArray {
+        require(rawKey.size == 32)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(rawKey, "HmacSHA256"))
+        mac.update(DOMAINE)
+        mac.update(be4(counter))
+        return mac.doFinal().copyOf(10)
+    }
+
     /** Accepte "PXK1:<base64url sans padding>" (QR) ou 64 caracteres hexadecimaux (saisie manuelle). */
     fun parsePairing(text: String): ByteArray? {
         val brut = text.trim().replace(" ", "").replace("\n", "")
