@@ -3,6 +3,13 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.3.2] - 2026-12-10
+
+### Ajouté
+
+- Option expérimentale « Déverrouillage automatique » (off par défaut) : Bridge pipe nommé + `NotifyProche` sur annonce PXK1 PROCHE authentifiée ; session verrouillée (WTS / heuristique). Fonctionne en simulation si Win+L manuel.
+- Sources Bridge/Protocol/Seal embarquées sous `windows/ProximitePC.Deverrouillage/` (origine dépôt D, MIT).
+
 ## [1.3.1] - 2026-12-09
 
 ### Corrigé

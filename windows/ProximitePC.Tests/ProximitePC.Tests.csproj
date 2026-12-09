@@ -16,6 +16,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ProximitePC\ProximitePC.csproj" />
+    <ProjectReference Include="..\ProximitePC.Deverrouillage\Bridge\ProximitePC.Deverrouillage.Bridge.csproj" />
+    <ProjectReference Include="..\ProximitePC.Deverrouillage\Seal\ProximitePC.Deverrouillage.Seal.csproj" />
+    <ProjectReference Include="..\ProximitePC.Deverrouillage\Protocol\ProximitePC.Deverrouillage.Protocol.csproj" />
   </ItemGroup>
 
 </Project>

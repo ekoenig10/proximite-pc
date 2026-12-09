@@ -67,6 +67,8 @@ public static class SettingsUiService
         Theme = current.Theme,
         GraphAutoScale = current.GraphAutoScale,
         JournalLevel = current.JournalLevel,
+        JournalLevelUserChosen = current.JournalLevelUserChosen,
+        DeverrouillageAutomatiqueExperimental = current.DeverrouillageAutomatiqueExperimental,
     };
 
     public static string SettingsChangeLog(string logText, ProximitySettings old, ProximitySettings s) =>

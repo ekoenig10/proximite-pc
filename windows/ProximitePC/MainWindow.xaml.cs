@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly JournalUiService _journalUi = new();
     private readonly BleWatcher _bleWatcher = new();
     private readonly ProximityRuntime _runtime;
+    private readonly DeverrouillageHost _deverrouillage;
     private readonly DispatcherTimer _timer;
 
     private ProximitySettings _settings;
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
             || (themeToApply == UiThemeKind.System && ThemeApplier.IsSystemDark()));
         _verifier = new PxkVerifier(DpapiKeyStore.Load());
         _runtime = new ProximityRuntime(_bleWatcher, _journal, _settings, _verifier);
+        _deverrouillage = new DeverrouillageHost(_journal);
         if (_runtimeForceRssiAfterInit is not null) _runtime.ForceRssi = _runtimeForceRssiAfterInit;
         if (_runtimeForcePerduAfterInit) _runtime.ForcePerdu = true;
         if (_measureRateAfterInit is not null) _runtime.MeasureRateSec = _measureRateAfterInit;
@@ -63,6 +65,7 @@ public partial class MainWindow : Window
             _runtime.ClearUiRefreshPending();
             Tick();
         }, DispatcherPriority.Render);
+        _runtime.AuthenticatedProche += () => _deverrouillage.NotifyProcheFrais();
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         MainWindowUiBinder.ApplyThresholdForm(SettingsUiService.Format(_settings),
@@ -77,6 +80,10 @@ public partial class MainWindow : Window
         RefreshApkQr();
         RefreshKeyStatus();
         AutoStartCheck.IsChecked = AutoStart.IsEnabled();
+        DeverrouillageCheck.IsChecked = _settings.DeverrouillageAutomatiqueExperimental;
+        _deverrouillage.StartSessionWatch();
+        _deverrouillage.ApplySettings(_settings);
+        DeverrouillageStatusText.Text = _deverrouillage.Status;
         ApplyUpdatePanel();
         UpdateModeBadge();
         JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Info ? 0 : 1;
@@ -724,10 +731,21 @@ public partial class MainWindow : Window
         t.Start();
     }
 
+    private void Deverrouillage_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.DeverrouillageAutomatiqueExperimental = DeverrouillageCheck.IsChecked == true;
+        try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+        _deverrouillage.ApplySettings(_settings);
+        DeverrouillageStatusText.Text = _deverrouillage.Status;
+        _journal.Info(LogCategory.Ui, "déverrouillage expérimental : " +
+            (_settings.DeverrouillageAutomatiqueExperimental ? "on" : "off") + " — " + _deverrouillage.Status);
+    }
+
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _timer.Stop();
         try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { /* optionnel */ }
+        _deverrouillage.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _bleWatcher.Dispose();
         _runtime.ShutdownController();
         _journal.Info(LogCategory.Sys, "ProximitePC arrêté");

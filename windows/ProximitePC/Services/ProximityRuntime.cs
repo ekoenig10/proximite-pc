@@ -83,6 +83,8 @@ public sealed class ProximityRuntime
 
     public event Action<double>? SampleAcceptedForCalibration;
     public event Action? UiRefreshRequested;
+    /// <summary>Annonce PXK1 authentifiée et état moteur PROCHE (pour Bridge déverrouillage).</summary>
+    public event Action? AuthenticatedProche;
 
     public void StartBle() => _ble.Start();
 
@@ -296,6 +298,8 @@ public sealed class ProximityRuntime
 
             if (_measureRateSec is not null) Interlocked.Increment(ref _measureUniqueCount);
             AcceptSample(a.T, a.Rssi);
+            if (_engine.Evaluate(a.T).Etat == ProximityState.Proche)
+                AuthenticatedProche?.Invoke();
             RequestUiRefresh();
         }
         else if (status is PxkStatus.HorsFenetre or PxkStatus.Rejeu or PxkStatus.HmacInvalide or PxkStatus.AutreCle or PxkStatus.Format)

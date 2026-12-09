@@ -302,6 +302,12 @@
 
                     <TextBlock Text="Application" Style="{StaticResource SectionTitle}"/>
                     <CheckBox x:Name="AutoStartCheck" Content="Démarrer à l'ouverture de session (HKCU\Run)" Click="AutoStart_Click"/>
+                    <CheckBox x:Name="DeverrouillageCheck" Margin="0,8,0,0"
+                              Content="Déverrouillage automatique (expérimental)"
+                              Click="Deverrouillage_Click"
+                              ToolTip="Off par défaut. Requiert l'installateur Déverrouillage + consentement (cle-pipe.dpapi). Fonctionne en simulation si vous verrouillez avec Win+L."/>
+                    <TextBlock x:Name="DeverrouillageStatusText" Style="{StaticResource Dim}" Margin="0,4,0,0"
+                               Text="Déverrouillage désactivé"/>
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                         <Button x:Name="UpdateButton" Content="Vérifier les mises à jour" Click="Update_Click"/>
                         <Button Content="Dossier des journaux" Margin="8,0,0,0" Click="OpenLog_Click"/>

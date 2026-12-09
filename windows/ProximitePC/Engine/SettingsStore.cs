@@ -51,6 +51,13 @@ public sealed class ProximitySettings
     /// <summary>Surcharge utilisateur du dépôt GitHub (vide = constante UpdateConfig).</summary>
     public string GithubRepo { get; set; } = "";
 
+    /// <summary>
+    /// Option expérimentale : serveur de pipe de déverrouillage (off par défaut).
+    /// Requiert <c>%APPDATA%\ble-proximite\cle-pipe.dpapi</c> (consentement installateur D).
+    /// Fonctionne aussi en mode simulation (Win+L manuel) — le mode réel n'est pas requis pour émettre un jeton.
+    /// </summary>
+    public bool DeverrouillageAutomatiqueExperimental { get; set; }
+
     public ProximitySettings Clone() => (ProximitySettings)MemberwiseClone();
 
     /// <summary>Retourne null si les reglages sont coherents, sinon un message d'erreur en francais.</summary>
