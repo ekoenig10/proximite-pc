@@ -9,9 +9,8 @@ public class ActionControllerTests
     {
         public List<string> Calls { get; } = new();
         public void LockWorkstation() => Calls.Add("lock");
-        public void MonitorOff() => Calls.Add("off");
-        public void MonitorOn() => Calls.Add("on");
-        public void PreventSleep(bool prevent) => Calls.Add(prevent ? "sleep-bloquee" : "sleep-libre");
+        public void WakeDisplay() => Calls.Add("wake");
+        public void SetScanPowerHold(bool hold) => Calls.Add(hold ? "hold-on" : "hold-off");
     }
 
     private static EngineSnapshot Snap(double now, ProximityState etat, Decision d) => new(
@@ -43,15 +42,51 @@ public class ActionControllerTests
     }
 
     [Fact]
-    public void Mode_reel_verrouille_au_LOIN_apres_PROCHE_stable()
+    public void Mode_reel_verrouille_au_LOIN_apres_PROCHE_stable_sans_eteindre_ecran()
     {
         var (c, sys, _) = Make();
         c.SetRealMode(true);
+        Assert.Contains("hold-on", sys.Calls);
         HoldStableProche(c);
-        Assert.Contains("on", sys.Calls);
+        Assert.Contains("wake", sys.Calls);
+        sys.Calls.Clear();
         c.Process(Snap(30, ProximityState.Loin, Decision.Loin), false);
         Assert.Contains("lock", sys.Calls);
-        Assert.Contains("off", sys.Calls);
+        Assert.DoesNotContain("off", sys.Calls);
+        Assert.Single(sys.Calls, x => x == "lock");
+    }
+
+    [Fact]
+    public void Interface_actions_n_expose_plus_MonitorOff()
+    {
+        Assert.Null(typeof(ISystemActions).GetMethod("MonitorOff"));
+        Assert.Null(typeof(ISystemActions).GetMethod("MonitorOn"));
+        Assert.NotNull(typeof(ISystemActions).GetMethod("WakeDisplay"));
+        Assert.NotNull(typeof(ISystemActions).GetMethod("SetScanPowerHold"));
+    }
+
+    [Fact]
+    public void Retour_PROCHE_reveille_a_la_premiere_annonce_sans_attendre_anti_rebond()
+    {
+        var (c, sys, log) = Make();
+        c.SetRealMode(true);
+        HoldStableProche(c, 0);
+        c.Process(Snap(30, ProximityState.Loin, Decision.Loin), false);
+        sys.Calls.Clear();
+        // Immédiatement après le verrou (anti-rebond 5 s non écoulé) : 1er PROCHE → wake
+        c.Process(Snap(31, ProximityState.Proche, Decision.Proche), false);
+        Assert.Contains("wake", sys.Calls);
+        Assert.Contains(log, l => l.Contains("réveil") || l.Contains("reveil") || l.Contains("WakeDisplay") || l.Contains("écran"));
+    }
+
+    [Fact]
+    public void Mode_simulation_libere_la_demande_alimentation()
+    {
+        var (c, sys, _) = Make();
+        c.SetRealMode(true);
+        Assert.Contains("hold-on", sys.Calls);
+        c.SetRealMode(false);
+        Assert.Contains("hold-off", sys.Calls);
     }
 
     [Fact]
@@ -145,28 +180,19 @@ public class ActionControllerTests
     [Fact]
     public void Rejeu_incident_19h36_telephone_colle_zero_verrouillage_avec_nouveaux_garde_fous()
     {
-        // Chronologie issue du journal (decision seulement) : apres calibrage serre,
-        // LOIN a 19:36:52, 19:37:08, 19:37:51 avec des PROCHE tres brefs entre.
-        // Avec PROCHE stable 5 s + cooldown 120 s → 0 lock (le 1er LOIN arrive
-        // trop tot apres un PROCHE de ~8 s, mais on simule le flicker reel).
         var (c, sys, _) = Make();
         c.SetRealMode(true);
 
-        // 19:36:36 PROCHE puis 19:36:44 HESITANT (8 s) — pas assez pour « stable 5 s »
-        // en realite il y a eu 8 s de PROCHE : HoldStable aurait permis 1 lock.
-        // L'incident avait 3 locks ; on verifie qu'apres 1 lock les 2 suivants sont bloques.
         HoldStableProche(c, 0);
         c.Process(Snap(16, ProximityState.Hesitant, Decision.Hesitant), false);
         c.Process(Snap(24, ProximityState.Loin, Decision.Loin), false); // 1er lock
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
 
-        // 19:37:00 PROCHE 1 s, HESITANT, LOIN 19:37:08
         c.Process(Snap(32, ProximityState.Proche, Decision.Proche), false);
         c.Process(Snap(33, ProximityState.Hesitant, Decision.Hesitant), false);
         c.Process(Snap(40, ProximityState.Loin, Decision.Loin), false);
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
 
-        // 19:37:31 PROCHE ~7 s puis LOIN 19:37:51 — encore dans les 2 min
         HoldStableProche(c, 59);
         c.Process(Snap(79, ProximityState.Hesitant, Decision.Hesitant), false);
         c.Process(Snap(91, ProximityState.Loin, Decision.Loin), false);

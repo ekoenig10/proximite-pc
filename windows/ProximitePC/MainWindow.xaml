@@ -184,7 +184,7 @@
 
                     <TextBlock Text="Mode" Style="{StaticResource SectionTitle}"/>
                     <TextBlock x:Name="RealModeHint" Style="{StaticResource Dim}"
-                               Text="Interrupteur « Mode réel (verrouille le PC) » : éteint = simulation (badge SIMULATION). Allumé = verrouillage de session + extinction d'écran au LOIN ; écran rallumé au retour. Jamais de déverrouillage."/>
+                               Text="Interrupteur « Mode réel (verrouille le PC) » : éteint = simulation (badge SIMULATION). Allumé = verrouillage de session au LOIN (LockWorkStation uniquement ; Windows gère l'écran). Réveil écran au retour. Jamais de déverrouillage."/>
                     <CheckBox x:Name="DemoCheck" Content="Signal de démonstration (sans téléphone)" Margin="0,10,0,0"
                               Click="DemoCheck_Click"/>
 

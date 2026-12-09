@@ -69,6 +69,46 @@ public class SourceChecksTests
     }
 
     [Fact]
+    public void Aucune_api_veille_extinction_ecran_forcee()
+    {
+        // Motifs veille moderne / hibernation / arrêt machine (pas Shutdown() applicatif).
+        var patterns = new (string Label, Regex Rx)[]
+        {
+            ("SC_MONITORPOWER", new Regex(@"SC_MONITORPOWER", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            ("0xF170", new Regex(@"0xF170", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            ("SetSuspendState", new Regex(@"SetSuspendState", RegexOptions.CultureInvariant)),
+            ("powrprof", new Regex(@"powrprof", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            ("shutdown.exe", new Regex(@"shutdown\.exe|\bshutdown\s+/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+        };
+        var roots = new[]
+        {
+            Path.Combine(RepoRoot, "windows", "ProximitePC"),
+            Path.Combine(RepoRoot, "windows", "ProximitePC.Tests"),
+        };
+        var offenders = new List<string>();
+        foreach (var root in roots)
+        {
+            foreach (var path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+            {
+                if (path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
+                    path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+                    continue;
+                if (Path.GetFileName(path).Equals("SourceChecksTests.cs", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var text = File.ReadAllText(path);
+                foreach (var (label, rx) in patterns)
+                {
+                    if (rx.IsMatch(text))
+                        offenders.Add($"{Path.GetRelativePath(RepoRoot, path)} :: {label}");
+                }
+            }
+        }
+
+        Assert.True(offenders.Count == 0,
+            "API veille / extinction forcée interdites :\n" + string.Join("\n", offenders));
+    }
+
+    [Fact]
     public void Update_urls_limitees_a_github()
     {
         var files = new[]

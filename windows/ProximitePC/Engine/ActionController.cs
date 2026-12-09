@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace ProximitePC.Engine;
@@ -6,50 +7,192 @@ namespace ProximitePC.Engine;
 public interface ISystemActions
 {
     void LockWorkstation();
-    void MonitorOff();
-    void MonitorOn();
-    void PreventSleep(bool prevent);
+    /// <summary>Réveil écran sans commande MonitorPower (entrée minimale / ES_DISPLAY_REQUIRED ponctuel).</summary>
+    void WakeDisplay();
+    /// <summary>
+    /// Maintient le scan actif en mode réel (PowerRequest System+Execution, sans Display).
+    /// Libérée en simulation / arrêt. N'empêche pas une veille manuelle utilisateur.
+    /// </summary>
+    void SetScanPowerHold(bool hold);
 }
 
-/// <summary>Implementation reelle (user32 / kernel32).</summary>
-public sealed class WindowsSystemActions : ISystemActions
+/// <summary>Implementation reelle (user32 / kernel32). Aucune extinction ecran forcee ni mise en veille programmee.</summary>
+public sealed class WindowsSystemActions : ISystemActions, IDisposable
 {
     private const uint EsContinuous = 0x80000000;
     private const uint EsSystemRequired = 0x00000001;
     private const uint EsDisplayRequired = 0x00000002;
-    private const uint WmSyscommand = 0x0112;
-    private const int ScMonitorpower = 0xF170;
-    private const uint SmtoAbortIfHung = 0x0002;
-    private static readonly IntPtr HwndBroadcast = new(0xFFFF);
+    private const uint PowerRequestContextVersion = 0;
+    private const uint PowerRequestContextSimpleString = 0x1;
+    private const int PowerRequestSystemRequired = 1;
+    private const int PowerRequestExecutionRequired = 3;
+    private const uint InputMouse = 0;
+    private const uint MouseeventfMove = 0x0001;
+    private const uint MouseeventfMoveNoCoalesce = 0x2000;
+
+    private readonly object _holdLock = new();
+    private IntPtr _powerRequest = IntPtr.Zero;
+    private bool _holdActive;
+    private CancellationTokenSource? _wakeCts;
 
     [DllImport("user32.dll", EntryPoint = "LockWorkStation", SetLastError = true)]
     private static extern bool LockWorkStationNative();
 
     [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam,
-        uint flags, uint timeout, out IntPtr result);
+    private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
-    [DllImport("user32.dll")]
-    private static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
-
-    [DllImport("kernel32.dll")]
+    [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint SetThreadExecutionState(uint flags);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr PowerCreateRequest(ref ReasonContext context);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool PowerSetRequest(IntPtr powerRequest, int requestType);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool PowerClearRequest(IntPtr powerRequest, int requestType);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
 
     public void LockWorkstation() => LockWorkStationNative();
 
-    public void MonitorOff() =>
-        SendMessageTimeout(HwndBroadcast, WmSyscommand, new IntPtr(ScMonitorpower), new IntPtr(2),
-            SmtoAbortIfHung, 1000, out _);
-
-    public void MonitorOn()
+    public void WakeDisplay()
     {
-        SendMessageTimeout(HwndBroadcast, WmSyscommand, new IntPtr(ScMonitorpower), new IntPtr(-1),
-            SmtoAbortIfHung, 1000, out _);
-        mouse_event(0x0001, 0, 0, 0, UIntPtr.Zero);
+        // Impulsion souris relative 0/1 px puis retour — sans commande MonitorPower.
+        var inputs = new INPUT[2];
+        inputs[0] = MouseMove(0, 1);
+        inputs[1] = MouseMove(0, -1);
+        _ = SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+
+        // ES_DISPLAY_REQUIRED ponctuel (~1 s), sans maintenir l'écran allumé en continu.
+        _ = SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
+        _wakeCts?.Cancel();
+        _wakeCts = new CancellationTokenSource();
+        var token = _wakeCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(1000, token).ConfigureAwait(false);
+                // Rétablit CONTINUOUS ; le hold PowerRequest (si actif) reste la source de vérité scan.
+                _ = SetThreadExecutionState(EsContinuous);
+            }
+            catch (OperationCanceledException) { /* nouveau réveil */ }
+        }, token);
     }
 
-    public void PreventSleep(bool prevent) =>
-        _ = SetThreadExecutionState(prevent ? EsContinuous | EsSystemRequired | EsDisplayRequired : EsContinuous);
+    public void SetScanPowerHold(bool hold)
+    {
+        lock (_holdLock)
+        {
+            if (hold)
+            {
+                if (_holdActive) return;
+                if (!TryAcquirePowerRequest())
+                {
+                    // Fallback : thread dédié ES_SYSTEM_REQUIRED (jamais ES_DISPLAY_REQUIRED en continu).
+                    _ = SetThreadExecutionState(EsContinuous | EsSystemRequired);
+                }
+                _holdActive = true;
+            }
+            else
+            {
+                if (!_holdActive) return;
+                ReleasePowerRequest();
+                _ = SetThreadExecutionState(EsContinuous);
+                _holdActive = false;
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _wakeCts?.Cancel();
+        _wakeCts?.Dispose();
+        SetScanPowerHold(false);
+    }
+
+    private bool TryAcquirePowerRequest()
+    {
+        var ctx = new ReasonContext
+        {
+            Version = PowerRequestContextVersion,
+            Flags = PowerRequestContextSimpleString,
+            SimpleReasonString = "ProximitePC scan BLE (mode reel)",
+        };
+        IntPtr req = PowerCreateRequest(ref ctx);
+        if (req == IntPtr.Zero || req == new IntPtr(-1))
+            return false;
+        if (!PowerSetRequest(req, PowerRequestSystemRequired) ||
+            !PowerSetRequest(req, PowerRequestExecutionRequired))
+        {
+            CloseHandle(req);
+            return false;
+        }
+        _powerRequest = req;
+        return true;
+    }
+
+    private void ReleasePowerRequest()
+    {
+        if (_powerRequest == IntPtr.Zero) return;
+        _ = PowerClearRequest(_powerRequest, PowerRequestExecutionRequired);
+        _ = PowerClearRequest(_powerRequest, PowerRequestSystemRequired);
+        _ = CloseHandle(_powerRequest);
+        _powerRequest = IntPtr.Zero;
+    }
+
+    private static INPUT MouseMove(int dx, int dy) => new()
+    {
+        type = InputMouse,
+        U = new InputUnion
+        {
+            mi = new MOUSEINPUT
+            {
+                dx = dx,
+                dy = dy,
+                mouseData = 0,
+                dwFlags = MouseeventfMove | MouseeventfMoveNoCoalesce,
+                time = 0,
+                dwExtraInfo = UIntPtr.Zero,
+            },
+        },
+    };
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ReasonContext
+    {
+        public uint Version;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string SimpleReasonString;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT
+    {
+        public uint type;
+        public InputUnion U;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public UIntPtr dwExtraInfo;
+    }
 }
 
 /// <summary>
@@ -57,6 +200,7 @@ public sealed class WindowsSystemActions : ISystemActions
 /// Garde-fous : doute (non authentifie / PERDU / scanner) = jamais de verrouillage ;
 /// PROCHE stable ≥ 5 s requis avant tout verrouillage ; au plus un verrouillage / 2 min ;
 /// apres un verrouillage, il faut a nouveau un PROCHE stable.
+/// LOIN = LockWorkStation uniquement (pas d'extinction ecran forcee : veille moderne).
 /// </summary>
 public sealed class ActionController
 {
@@ -72,7 +216,7 @@ public sealed class ActionController
     private double? _procheSince;
     private bool _seenClose;
     private bool _blockedLogged;
-    private bool _sleepBlocked;
+    private bool _powerHoldActive;
 
     public ActionController(ISystemActions system, Action<string> log)
     {
@@ -121,8 +265,16 @@ public sealed class ActionController
         _procheSince = null;
         _blockedLogged = false;
         LastBlockReason = null;
-        if (!real) ReleaseSleep();
-        _log(real ? "MODE REEL active : verrouillage + extinction de l'ecran au LOIN" : "MODE SIMULATION (aucune action reelle)");
+        if (real)
+        {
+            AcquirePowerHold();
+            _log("MODE REEL active : verrouillage (LockWorkStation) au LOIN — pas d'extinction ecran forcee");
+        }
+        else
+        {
+            ReleasePowerHold();
+            _log("MODE SIMULATION (aucune action reelle)");
+        }
     }
 
     /// <summary>Appele a chaque tick avec l'etat courant.</summary>
@@ -158,11 +310,8 @@ public sealed class ActionController
                 _log($"transition {_lastDecision?.ToString() ?? "-"} -> LOIN · {DescribeSnap(snap)}");
                 if (snap.Now - _lastActionT >= AntiRebondSec)
                 {
-                    ReleaseSleep();
                     _log(prefix + $"verrouillage autorisé · {DescribeSnap(snap)} → LockWorkStation");
                     if (RealMode) Safe(_system.LockWorkstation);
-                    _log(prefix + "LOIN confirmé → éteindre l'écran");
-                    if (RealMode) Safe(_system.MonitorOff);
                     _lastActionT = snap.Now;
                     _lastLockT = snap.Now;
                     // Exiger a nouveau un PROCHE stable avant tout autre verrouillage.
@@ -175,29 +324,27 @@ public sealed class ActionController
                 _blockedLogged = false;
                 LastBlockReason = null;
                 _log($"transition {_lastDecision?.ToString() ?? "-"} -> PROCHE · {DescribeSnap(snap)}");
-                _log(prefix + "PROCHE → empêcher la mise en veille");
+                // Réveil immédiat à la 1re transition PROCHE (pas d'anti-rebond écran).
+                _log(prefix + "PROCHE → réveil écran (SendInput / ES_DISPLAY_REQUIRED ponctuel, sans MonitorPower)");
                 if (RealMode)
                 {
-                    Safe(() => _system.PreventSleep(true));
-                    _sleepBlocked = true;
+                    var t0 = Stopwatch.GetTimestamp();
+                    Safe(_system.WakeDisplay);
+                    double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+                    _log($"réveil écran demandé · délai appel={ms:0.0} ms (annonce→WakeDisplay)");
                 }
                 if (snap.Now - _lastActionT >= AntiRebondSec)
-                {
-                    _log(prefix + "PROCHE → rallumer l'écran");
-                    if (RealMode) Safe(_system.MonitorOn);
                     _lastActionT = snap.Now;
-                }
                 break;
             default:
                 _blockedLogged = false;
                 _log($"transition {_lastDecision?.ToString() ?? "-"} -> HÉSITANT (aucune action) · {DescribeSnap(snap)}");
-                ReleaseSleep();
                 break;
         }
         _lastDecision = decision;
     }
 
-    public void Shutdown() => ReleaseSleep();
+    public void Shutdown() => ReleasePowerHold();
 
     private void TrackStableProche(EngineSnapshot snap)
     {
@@ -224,12 +371,20 @@ public sealed class ActionController
         return null;
     }
 
-    private void ReleaseSleep()
+    private void AcquirePowerHold()
     {
-        if (!_sleepBlocked) return;
-        _sleepBlocked = false;
-        Safe(() => _system.PreventSleep(false));
-        _log((RealMode ? "" : "[SIMULATION] ") + "plus PROCHE -> la veille est rendue a Windows");
+        if (_powerHoldActive) return;
+        Safe(() => _system.SetScanPowerHold(true));
+        _powerHoldActive = true;
+        _log("demande alimentation scan : prise (SystemRequired + ExecutionRequired, sans DisplayRequired)");
+    }
+
+    private void ReleasePowerHold()
+    {
+        if (!_powerHoldActive) return;
+        _powerHoldActive = false;
+        Safe(() => _system.SetScanPowerHold(false));
+        _log((RealMode ? "" : "[SIMULATION] ") + "demande alimentation scan : libérée");
     }
 
     private void Safe(Action a)
