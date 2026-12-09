@@ -14,8 +14,8 @@
 |------|--------|------|
 | P0 — Hiérarchie / langage | `9806d15` | Fait — en-tête, Diagnostic, 3 métriques, graphe épuré |
 | P1 — Palette / typo | `820e3c5` | Fait — tokens Fluent, Segoe UI Variable, AA |
-| P2 — Densité / forme | *(en cours)* | Deux panneaux + filets, coins 4 px, QR 160, Appliquer / secondaire |
-| Icônes / logo | — | À faire |
+| P2 — Densité / forme | `4df3431` | Fait — deux panneaux + filets |
+| Icônes / logo | *(en cours)* | Glyphe cadenas+onde #1E3A5F, 16/20/32/48/256, adaptive Android, ic_proxkey blanc, APK 1.2.3 |
 | Build exe 1.2.1 + captures | — | À faire |
 
 Note P0 : `SettingsStore.SetDataDirectoryOverride` ajouté pour instances de test (`--data-dir`) sans toucher `%APPDATA%\ble-proximite` d'Enzo. Pas de changement de seuils/protocole/BLE.

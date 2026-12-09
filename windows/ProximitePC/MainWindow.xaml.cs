@@ -879,22 +879,10 @@ public partial class MainWindow : Window
             t.Stop();
             try
             {
-                var root = (FrameworkElement)Content;
-                int w = (int)Math.Ceiling(root.ActualWidth), h = (int)Math.Ceiling(root.ActualHeight);
-                var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-                var dv = new DrawingVisual();
-                using (var dc = dv.RenderOpen())
-                {
-                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x12, 0x15, 0x1C)), null, new Rect(0, 0, w, h));
-                    dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, w, h));
-                }
-                rtb.Render(dv);
-                var enc = new PngBitmapEncoder();
-                enc.Frames.Add(BitmapFrame.Create(rtb));
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_capturePath!))!);
-                using var fs = File.Create(_capturePath!);
-                enc.Save(fs);
-                _journal.Write("capture d'écran enregistrée : " + Path.GetFileName(_capturePath));
+                if (WindowHelper.TryCaptureWindowPng(this, _capturePath!))
+                    _journal.Write("capture fenêtre enregistrée : " + Path.GetFileName(_capturePath));
+                else
+                    _journal.Write("capture fenêtre échouée (PrintWindow)");
             }
             catch (Exception ex)
             {
