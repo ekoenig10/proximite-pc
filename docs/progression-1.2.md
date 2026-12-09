@@ -4,7 +4,8 @@
 
 | Point | Commit | État |
 |-------|--------|------|
-| P0.1 CI `ci.yml` | *(ce commit)* | Fait — push/PR : gitleaks + `dotnet build/test` + `./gradlew test assembleDebug` ; actions épinglées SHA ; `permissions: contents: read` |
+| P0.1 CI `ci.yml` | `de1960c` | Fait — push/PR : gitleaks + `dotnet build/test` + `./gradlew test assembleDebug` ; actions épinglées SHA ; `permissions: contents: read` |
+| P0.2 Durcir `release.yml` | `2de97c9` | Fait — SHA, perms read/write, wipe keystore, vérif tag exe+APK |
 
 | Partie | Commit | État |
 |--------|--------|------|
