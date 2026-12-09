@@ -61,7 +61,7 @@ Régénérer le QR sur le PC et rescanner (une nouvelle clé invalide l’ancien
 PC : `%APPDATA%\ble-proximite\journaux\`. Android : bouton « Consulter le journal » (partage texte / presse-papiers).
 
 **Mises à jour GitHub ?**  
-`GITHUB_OWNER` est vide tant que le dépôt n’est pas publié → message « Compte GitHub non configuré » (QR APK et bouton MAJ) avec un champ pour renseigner le compte. Seule source : GitHub Releases. Voir [`docs/publication.md`](docs/publication.md).
+`GITHUB_OWNER` = `ekoenig10` (compte GitHub d'Enzo) ; le QR APK et le bouton MAJ pointent vers les Releases de `ekoenig10/proximite-pc`, surchargeable dans l'exe et l'APK. Seule source : GitHub Releases. Voir [`docs/publication.md`](docs/publication.md).
 
 ## Contenu du dépôt
 

@@ -33,7 +33,7 @@ versionnement sémantique.
 
 ### Modifié
 
-- Réglages par défaut : `ApkUrl` dérivé de `GITHUB_OWNER` (vide = « Compte GitHub non configuré »).
+- Réglages par défaut : `ApkUrl` dérivé de `GITHUB_OWNER` (valeur par défaut : `ekoenig10`).
 
 ## [1.2.1] - 2026-12-09
 

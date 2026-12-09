@@ -21,7 +21,7 @@ https://github.com/<compte>/proximite-pc/releases/latest/download/ProximitePC.ap
 https://github.com/<compte>/proximite-pc/releases/latest/download/version.json
 ```
 
-Le modèle `version.json` à la racine du dépôt utilise le même schéma ; la CI remplace `OWNER` / `sha256` à la publication d’un tag.
+Le modèle `version.json` à la racine du dépôt utilise le même schéma ; la CI renseigne le `sha256` à la publication d’un tag.
 
 ## Secrets GitHub Actions (tag `v*`)
 

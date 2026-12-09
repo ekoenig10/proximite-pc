@@ -8,7 +8,7 @@ namespace ProximitePC.Engine;
 public static class UpdateConfig
 {
     /// <summary>Compte GitHub (paramètre unique, pas figé pour la publication).</summary>
-    public const string GITHUB_OWNER = "";
+    public const string GITHUB_OWNER = "ekoenig10";
 
     /// <summary>Nom du dépôt (par défaut proposé : proximite-pc).</summary>
     public const string GITHUB_REPO = "proximite-pc";

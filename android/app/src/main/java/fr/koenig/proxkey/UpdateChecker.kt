@@ -16,13 +16,13 @@ import java.security.MessageDigest
 /**
  * Source des mises a jour : GitHub Releases uniquement.
  * Renseigner GITHUB_OWNER et GITHUB_REPO pour activer la verification
- * (URL par defaut : https://github.com/OWNER/REPO/releases/latest/download/version.json).
+ * (URL par defaut : https://github.com/ekoenig10/REPO/releases/latest/download/version.json).
  * Une URL personnalisee peut aussi etre saisie dans l'appli (SharedPreferences),
  * toujours sur un hote autorise.
  */
 object UpdateConfig {
     /** Compte GitHub (paramètre unique, vide = source non configurée). */
-    const val GITHUB_OWNER = ""
+    const val GITHUB_OWNER = "ekoenig10"
     /** Dépôt GitHub (surchargeable via préférences). */
     const val GITHUB_REPO = "proximite-pc"
 
