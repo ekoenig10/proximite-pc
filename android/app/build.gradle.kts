@@ -12,8 +12,8 @@ android {
         applicationId = "fr.koenig.proxkey"
         minSdk = 31          // Android 12+ (S24 FE : Android 14/15)
         targetSdk = 34
-        versionCode = 10302
-        versionName = "1.3.2"
+        versionCode = 10303
+        versionName = "1.3.3"
     }
 
     buildFeatures { buildConfig = true }

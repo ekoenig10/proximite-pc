@@ -3,6 +3,12 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.3.3] - 2026-12-10
+
+### Corrigé
+
+- Bandes du graphe RSSI : milieu transparent (plus d’ambre → brun sur fond sombre) ; zones proche/loin en vert/rouge d’état purs ≤ 6 % d’opacité (dictionnaires de thème).
+
 ## [1.3.2] - 2026-12-10
 
 ### Ajouté

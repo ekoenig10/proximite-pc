@@ -34,7 +34,7 @@ public class SourceChecksTests
     [Fact]
     public void Couleurs_litterales_hors_theme_interdites_dans_code_behind_hors_ThemeApplier()
     {
-        // Autorisé : ThemeApplier, App.xaml (dictionnaires), GraphRenderer bandes/lignes graphe documentées.
+        // Autorisé : ThemeApplier, App.xaml (dictionnaires bandes GraphBand*), GraphRenderer lignes courbes.
         var hex = new Regex(@"#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b|Color\.FromRgb\s*\(|FromArgb\s*\(");
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {

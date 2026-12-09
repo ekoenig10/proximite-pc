@@ -1,8 +1,8 @@
 {
-    "versionCode":  10302,
-    "versionName":  "1.3.2",
+    "versionCode":  10303,
+    "versionName":  "1.3.3",
     "apkUrl":  "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
     "sha256":  "4a0a081f15624c04ee56da3b48363f51410a57812d993d44b61749bec0ca8ff8",
-    "exeSha256":  "74ce7f1a6440bd25fd69e71038afef9e484f32d85662b3d747b309be1c349940",
-    "notes":  "1.3.2 — déverrouillage automatique expérimental (Bridge pipe, off par défaut)."
+    "exeSha256":  "373110ea6a0ed8a1fccacf550feb3ab2260a16702787529d14ed500754c9fc21",
+    "notes":  "1.3.3 — bandes graphe neutres (vert/rouge ≤6 %, milieu transparent, plus de brun)."
 }

@@ -18,6 +18,9 @@
         <SolidColorBrush x:Key="GraphBgBrush" Color="#141414"/>
         <SolidColorBrush x:Key="GraphAxisBrush" Color="#C2C2C2"/>
         <SolidColorBrush x:Key="GraphGridBrush" Color="#40FFFFFF"/>
+        <SolidColorBrush x:Key="GraphBandProcheBrush" Color="#0F3DDC84"/>
+        <SolidColorBrush x:Key="GraphBandMidBrush" Color="#00000000"/>
+        <SolidColorBrush x:Key="GraphBandLoinBrush" Color="#0FFF6B6B"/>
         <SolidColorBrush x:Key="FieldBgBrush" Color="#333333"/>
         <SolidColorBrush x:Key="PrimaryBgBrush" Color="#0078D4"/>
         <SolidColorBrush x:Key="PrimaryBorderBrush" Color="#4CC2FF"/>

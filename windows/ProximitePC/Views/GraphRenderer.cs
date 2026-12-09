@@ -26,11 +26,9 @@ public static class GraphRenderer
     public const double AutoMarginDb = 2;
     public const double LabelMinGapPx = 14;
 
-    // Bandes fixes à ~7–8 % : palette vive (pas les verts/ambres assombris du thème clair,
-    // qui donnaient un brun sous le vert sur fond sombre).
-    private static Brush BandProcheBrush() => Frozen(Color.FromArgb(0x14, 0x3D, 0xDC, 0x84));
-    private static Brush BandHesitantBrush() => Frozen(Color.FromArgb(0x14, 0xFF, 0xC1, 0x07));
-    private static Brush BandLoinBrush() => Frozen(Color.FromArgb(0x14, 0xFF, 0x6B, 0x6B));
+    // Bandes : brushes thème (GraphBand*) — vert/rouge ≤ 6 %, milieu transparent (anti-brun).
+    private static readonly Brush BandProcheFallback = Frozen(Color.FromArgb(0x0F, 0x3D, 0xDC, 0x84));
+    private static readonly Brush BandLoinFallback = Frozen(Color.FromArgb(0x0F, 0xFF, 0x6B, 0x6B));
     private static readonly Brush GreenLine = Frozen(Color.FromRgb(0x3D, 0xDC, 0x84));
     private static readonly Brush RedLine = Frozen(Color.FromRgb(0xFF, 0x6B, 0x6B));
     private static readonly Brush RawFill = Frozen(Color.FromRgb(0x6B, 0x8C, 0xAE));
@@ -113,21 +111,27 @@ public static class GraphRenderer
 
         var s = d.Settings;
 
+        var bandProche = Res("GraphBandProcheBrush", BandProcheFallback);
+        var bandMid = Res("GraphBandMidBrush", Brushes.Transparent);
+        var bandLoin = Res("GraphBandLoinBrush", BandLoinFallback);
+
         if (s.EntreeProche < yMax)
         {
             double yEnd = s.EntreeProche > yMin ? Y(s.EntreeProche) : y1;
-            AddRect(c, x0, y0, pw, Math.Max(0, yEnd - y0), BandProcheBrush());
+            AddRect(c, x0, y0, pw, Math.Max(0, yEnd - y0), bandProche);
         }
-        if (s.Loin < yMax && s.EntreeProche > yMin)
+        // Zone entre proche et loin : GraphBandMidBrush (transparent / gris ≤ 4 %) — jamais d'ambre.
+        if (s.Loin < yMax && s.EntreeProche > yMin
+            && bandMid is SolidColorBrush midScb && midScb.Color.A > 0)
         {
             double yA = Math.Max(y0, s.EntreeProche <= yMax ? Y(s.EntreeProche) : y0);
             double yB = Math.Min(y1, s.Loin >= yMin ? Y(s.Loin) : y1);
-            AddRect(c, x0, yA, pw, Math.Max(0, yB - yA), BandHesitantBrush());
+            AddRect(c, x0, yA, pw, Math.Max(0, yB - yA), bandMid);
         }
         if (s.Loin > yMin)
         {
             double yStart = s.Loin < yMax ? Y(s.Loin) : y0;
-            AddRect(c, x0, yStart, pw, Math.Max(0, y1 - yStart), BandLoinBrush());
+            AddRect(c, x0, yStart, pw, Math.Max(0, y1 - yStart), bandLoin);
         }
 
         double stepDb = (yMax - yMin) <= 16 ? 2 : (yMax - yMin) <= 40 ? 5 : 10;

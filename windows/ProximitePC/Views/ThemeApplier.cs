@@ -52,6 +52,10 @@ public static class ThemeApplier
             Set(r, "GraphBgBrush", "#141414");
             Set(r, "GraphAxisBrush", "#C2C2C2");
             Set(r, "GraphGridBrush", "#40FFFFFF");
+            // Bandes graphe ≤ 6 % : vert/rouge d'état purs ; milieu transparent (pas d'ambre → brun).
+            Set(r, "GraphBandProcheBrush", "#0F3DDC84");
+            Set(r, "GraphBandMidBrush", "#00000000");
+            Set(r, "GraphBandLoinBrush", "#0FFF6B6B");
             Set(r, "FieldBgBrush", "#333333");
             Set(r, "PrimaryBgBrush", "#0078D4");
             Set(r, "PrimaryBorderBrush", "#4CC2FF");
@@ -75,6 +79,9 @@ public static class ThemeApplier
             Set(r, "GraphBgBrush", "#FFFFFF");
             Set(r, "GraphAxisBrush", "#5C5C5C");
             Set(r, "GraphGridBrush", "#33000000");
+            Set(r, "GraphBandProcheBrush", "#0F0F7B0F");
+            Set(r, "GraphBandMidBrush", "#00000000");
+            Set(r, "GraphBandLoinBrush", "#0FC42B1C");
             Set(r, "FieldBgBrush", "#FFFFFF");
             Set(r, "PrimaryBgBrush", "#0067C0");
             Set(r, "PrimaryBorderBrush", "#0067C0");
