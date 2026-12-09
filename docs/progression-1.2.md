@@ -9,6 +9,7 @@
 | P0.3 Signature minisign | `4045dba` | Fait — Ed25519/NSec+BouncyCastle ; secret hors dépôt ; docs/signature-mises-a-jour.md |
 
 | P0.4 Une version | `6440c34` | Fait — 1.3.0 exe/APK/version.json + VersionConsistencyTests ; migration journal Détaillé ; bandes graphe vives |
+| P0.5 README | *(ce commit)* | Fait — captures récentes, tableau téléchargement, sources officielles, FAQ |
 | Fixes journal/bandes | `6440c34` | JournalLevelUserChosen ; bandes ARGB fixes vert/ambre/rouge ~8 % |
 
 | Partie | Commit | État |
