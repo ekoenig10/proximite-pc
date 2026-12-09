@@ -10,4 +10,4 @@
 
 ## Notes pour le relecteur
 
-<!-- Captures, mesures RSSI, liens Drive éventuels. -->
+<!-- Captures, mesures RSSI, liens Releases éventuels. -->

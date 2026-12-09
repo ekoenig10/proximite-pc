@@ -23,7 +23,7 @@
 - Tag tronqué 10 o ; `keyId` public 4 o (non secret).
 - Mode réel **jamais** persisté ; garde-fous (PROCHE stable ≥ 5 s, ≤ 1 verrouillage / 2 min, doute = pas d’action).
 - Journaux : jamais clé / HMAC / QR `PXK1:`.
-- MAJ : HTTPS, SHA-256, pas de rétrogradation, même certificat APK, action utilisateur.
+- MAJ : HTTPS, hôtes GitHub uniquement, redirections limitées, SHA-256, pas de rétrogradation, même certificat APK, action utilisateur.
 - `allowBackup=false`, `FLAG_SECURE` appairage, composants non exportés sauf `BootReceiver` (BOOT).
 
 Détail des constats : [`audit-securite.md`](audit-securite.md). Protocole : [`protocole-pxk1.md`](protocole-pxk1.md).

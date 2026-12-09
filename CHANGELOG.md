@@ -3,12 +3,23 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.2.4] - 2026-12-09
+
+### Modifié
+
+- Android : mises à jour exclusivement via GitHub Releases ; hôtes autorisés réduits ; message « Compte GitHub non configuré ».
+
 ## [1.2.2] - 2026-12-09
 
 ### Sécurité
 
 - Suivi manuel des redirections HTTPS pour les mises à jour Android (refus https→http).
 - Effacement explicite de la clé en mémoire à la fermeture de la fenêtre d’appairage PC.
+- Exe : plus aucune source hors GitHub Releases (QR APK, MAJ) ; hôtes autorisés + redirections limitées.
+
+### Modifié
+
+- Réglages par défaut : `ApkUrl` dérivé de `GITHUB_OWNER` (vide = « Compte GitHub non configuré »).
 
 ## [1.2.1] - 2026-12-09
 
@@ -24,7 +35,6 @@ versionnement sémantique.
 - APK : émission ~100 ms, scan response PXK1, exemption batterie visible.
 - Exe : dédoublonnage advertising/scan response (~40 ms) pour taux et filtres.
 - Workflow Releases : APK + exe + `.sha256` + `version.json` compact.
-- Repli Drive APK 1.2.0 tant que GitHub n’est pas publié.
 
 ## [1.1.3] - 2026-12-09
 

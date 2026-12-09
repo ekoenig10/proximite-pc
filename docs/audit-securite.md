@@ -11,7 +11,7 @@
 |---|---|---|
 | Annonce BLE anonyme | manufacturer 0xFFFF 19 o | HMAC + fenêtre compteur + anti-rejeu |
 | QR / saisie appairage | `PXK1:` ou 64 hex | longueur 32 o, stockage Keystore/DPAPI |
-| Réseau (MAJ) | `version.json` + APK/exe | HTTPS, SHA-256, no rétrograd, cert APK |
+| Réseau (MAJ) | `version.json` + APK/exe | HTTPS, hôtes GitHub seuls, redirections ≤ 5, SHA-256, no rétrograd, cert APK |
 | Utilisateur local PC | mode réel, seuils | mode réel jamais persisté ; garde-fous verrouillage |
 | Boot Android | `BOOT_COMPLETED` | `enabled` + clé présente |
 
@@ -34,7 +34,7 @@
 |---|---|---|---|
 | M1 | Tag HMAC tronqué à **10 octets** (80 bits) | Force brute offline du tag pour un compteur connu : ~2^80 (hors portée pratique) ; pas d’amplification sans la clé | **Accepté / documenté**. |
 | M2 | `keyId` public sur 4 octets | Collisions 2^32 ; traçage de l’appareil appairé sur la radio | **Accepté** (identifiant non secret par design). |
-| M3 | Redirections HTTP suivies automatiquement (Android `HttpURLConnection`) | Risque de bascule https→http sur une Location malveillante | **Corrigé** : suivi manuel, HTTPS only (≤ 5 sauts). |
+| M3 | Redirections HTTP suivies automatiquement (Android `HttpURLConnection`) | Risque de bascule https→http sur une Location malveillante | **Corrigé** : suivi manuel, HTTPS only (≤ 5 sauts), hôtes GitHub uniquement. |
 | M4 | Fenêtre d’appairage PC : clé hex affichable ; buffer non effacé à la fermeture | Lecture mémoire locale post-fermeture | **Corrigé** : `Array.Clear` à la fermeture. |
 | M5 | `BootReceiver` `exported=true` | Requis pour `BOOT_COMPLETED` ; un broadcast forgé avec l’action exacte peut tenter un start | **Accepté** : garde `isEnabled` + `hasKey` ; service non exporté. |
 
@@ -52,6 +52,7 @@
 - `allowBackup=false`, règles d’extraction vides, `FLAG_SECURE` sur l’UI d’appairage.
 - Mode réel jamais dans `reglages.json`.
 - Exe : pas d’install auto des MAJ ; ouverture HTTPS manuelle.
+- MAJ : hôtes autorisés uniquement `github.com`, `api.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` (exe + APK). Aucune autre source de téléchargement.
 
 ## Corrections appliquées dans cet audit
 
@@ -61,11 +62,12 @@
 | Journaux sans clé/HMAC + test | `2a9d5f2` |
 | MAJ : SHA, cert APK, versionCode strict, workflow `.sha256` | `b2d4867` |
 | Redirections HTTPS manuelles (Android) ; clear clé PairingWindow ; APK 1.2.2 | commit Partie D |
+| Source unique GitHub Releases ; allowlist hôtes + redirections limitées (exe 1.2.2 / APK 1.2.4) | (commits « sans source tierce ») |
 
 ## Tests ajoutés / rejoués
 
-- `AdvertisementDeduperTests`, `JournalTests` (absence de clé/HMAC), `SecurityTests`, tests PXK (`FixedTimeEquals`).
-- Total : **74** tests .NET verts.
+- `AdvertisementDeduperTests`, `JournalTests` (absence de clé/HMAC), `SecurityTests` (hôtes MAJ, refus hors GitHub), tests PXK (`FixedTimeEquals`).
+- Total : tests .NET verts (rejouer `dotnet test` après chaque bloc).
 
 ## Couverture
 

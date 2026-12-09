@@ -22,7 +22,7 @@ Verdict de départ : pas « IA marketing », mais « dashboard sombre génériqu
 ## P2 — Densité et forme
 - Grille 8 px, padding 16, 24 px entre les groupes. Deux panneaux séparés par des filets (au lieu de 6 cartes) : gauche (état, graphe, 3 chiffres) ; droit (Mode, Seuils, Appairage, Application).
 - Contrôles Fluent natifs (WPF-UI ou équivalent : ToggleSwitch, NumberBox, Expander), coins 4 px. « Appliquer » en bouton principal, « Valeurs par défaut » en bouton secondaire discret.
-- QR APK à 160 px avec un lien court « Ouvrir dans Drive » (ou GitHub), pas l'URL brute.
+- QR APK à 160 px avec un lien court « Ouvrir sur GitHub », pas l'URL brute.
 
 ## P2 — Logo et icônes
 - Un glyphe unique : cadenas à anse attachée et une seule onde courte, ou téléphone emboîté dans le cadenas. Grille 24 px, trait 2 px, glyphe blanc sur bleu profond #1E3A5F ou vert sapin #1F4D3A (pas de turquoise).

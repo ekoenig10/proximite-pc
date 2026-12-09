@@ -12,7 +12,7 @@ Licence MIT — © 2026 Enzo Koenig.
 
 ### Téléphone (Android 12+)
 
-1. Télécharger l’APK (QR dans l’exe, ou [Drive APK 1.2.0](https://drive.google.com/file/d/1-0LP-K019lK9IpcrPH13G_92wIv51RGA/view?usp=drivesdk) — SHA-256 `1656560247052f16ae4fce06c0dbe0e949b1a2567771fdb935a12345eeb0087a`).
+1. Télécharger l’APK via le QR dans l’exe (GitHub Releases : `…/releases/latest/download/ProximitePC.apk`) une fois le compte GitHub renseigné.
 2. Autoriser l’installation depuis cette source, puis ouvrir **Proximité PC**.
 3. Accorder l’émission Bluetooth et l’exemption batterie (sinon le débit tombe souvent vers ~1 annonce/s sur Samsung).
 
@@ -61,7 +61,7 @@ Régénérer le QR sur le PC et rescanner (une nouvelle clé invalide l’ancien
 PC : `%APPDATA%\ble-proximite\journaux\`. Android : bouton « Consulter le journal » (partage texte / presse-papiers).
 
 **Mises à jour GitHub ?**  
-`GITHUB_OWNER` est vide tant que le dépôt n’est pas publié → repli Drive pour l’APK. Voir [`docs/publication.md`](docs/publication.md).
+`GITHUB_OWNER` est vide tant que le dépôt n’est pas publié → message « Compte GitHub non configuré » (QR APK et bouton MAJ) avec un champ pour renseigner le compte. Seule source : GitHub Releases. Voir [`docs/publication.md`](docs/publication.md).
 
 ## Contenu du dépôt
 
