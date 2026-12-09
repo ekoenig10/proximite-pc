@@ -99,8 +99,15 @@ public static class SettingsStore
         Converters = { new JsonStringEnumConverter() },
     };
 
+    private static string? _dataDirectoryOverride;
+
+    /// <summary>Pour instances de test / capture : isole le dossier données (pas le profil Enzo).</summary>
+    public static void SetDataDirectoryOverride(string? path) =>
+        _dataDirectoryOverride = string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path.Trim());
+
     public static string DataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ble-proximite");
+        _dataDirectoryOverride
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ble-proximite");
 
     public static string SettingsPath => Path.Combine(DataDirectory, "reglages.json");
 

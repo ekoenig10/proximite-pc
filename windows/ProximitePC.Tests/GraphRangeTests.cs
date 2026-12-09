@@ -8,7 +8,7 @@ public class GraphRangeTests
 {
     private static GraphData Data(double[] rssi, bool auto, ProximitySettings? s = null)
     {
-        s ??= new ProximitySettings(); // seuils -72/-78/-88 hors d'une fenêtre -64…-70
+        s ??= new ProximitySettings(); // seuils -72/-78/-88
         var now = 60.0;
         var raw = rssi.Select((v, i) => new RssiPoint(now - (rssi.Length - 1 - i) * 0.5, v, false)).ToArray();
         var hist = rssi.Select((v, i) => new EstimatePoint(now - (rssi.Length - 1 - i) * 0.5, v + 0.5, v - 0.5)).ToArray();
@@ -16,15 +16,15 @@ public class GraphRangeTests
     }
 
     [Fact]
-    public void Auto_zoom_sur_donnees_visibles_sans_seuils()
+    public void Auto_garde_les_trois_seuils_visibles()
     {
-        // Données -64…-70 ; seuils LOIN -88 ne doivent PAS élargir l'axe jusqu'à -90.
-        var d = Data(new[] { -64.0, -66, -68, -70, -65, -67 }, auto: true);
+        // Données -64…-70 ; les seuils (loin -88) doivent élargir l'axe (min ≤ loin − 5).
+        var s = new ProximitySettings();
+        var d = Data(new[] { -64.0, -66, -68, -70, -65, -67 }, auto: true, s);
         var (yMax, yMin) = GraphRenderer.ComputeYRange(d);
-        Assert.True(yMax >= -64 && yMax <= -60, $"yMax={yMax}");
-        Assert.True(yMin <= -70 && yMin >= -76, $"yMin={yMin}");
+        Assert.True(yMax >= s.EntreeProche, $"yMax={yMax} doit couvrir entrée {s.EntreeProche}");
+        Assert.True(yMin <= s.Loin - 5, $"yMin={yMin} doit être ≤ loin−5 ({s.Loin - 5})");
         Assert.True(yMax - yMin >= GraphRenderer.MinAutoSpanDb);
-        Assert.True(yMin > -85, "les seuils LOIN ne doivent pas tirer l'axe");
     }
 
     [Fact]
@@ -37,12 +37,13 @@ public class GraphRangeTests
     }
 
     [Fact]
-    public void Sans_donnees_retourne_echelle_fixe()
+    public void Sans_series_mais_avec_seuils_elargit()
     {
+        var s = new ProximitySettings();
         var d = new GraphData(10, 60, Array.Empty<RssiPoint>(), Array.Empty<EstimatePoint>(),
-            new ProximitySettings(), null, AutoScale: true);
+            s, null, AutoScale: true);
         var (yMax, yMin) = GraphRenderer.ComputeYRange(d);
-        Assert.Equal(GraphRenderer.FixedYMax, yMax);
-        Assert.Equal(GraphRenderer.FixedYMin, yMin);
+        Assert.True(yMax >= s.EntreeProche);
+        Assert.True(yMin <= s.Loin - 5);
     }
 }

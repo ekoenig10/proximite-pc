@@ -18,7 +18,6 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush AmberBrush = new(Color.FromRgb(0xFF, 0xB0, 0x20));
     private static readonly SolidColorBrush RedBrush = new(Color.FromRgb(0xFF, 0x5C, 0x5C));
     private static readonly SolidColorBrush GrayBrush = new(Color.FromRgb(0x8E, 0x98, 0xAD));
-    private static readonly SolidColorBrush VioletBrush = new(Color.FromRgb(0xB3, 0x9D, 0xFF));
 
     private readonly Journal _journal = new();
     private readonly BleWatcher _ble = new();
@@ -53,6 +52,8 @@ public partial class MainWindow : Window
     private double _captureDelaySec = 8;
     private UiThemeKind? _captureThemeOverride;
     private bool _captureForceDemo;
+    private double? _forceRssi;
+    private bool _forcePerdu;
     private double? _measureRateSec;
     private string? _measureOutPath;
     private long _measureAuthCount;
@@ -82,6 +83,12 @@ public partial class MainWindow : Window
             }
             else if (args[i] == "--capture-delay" && i + 1 < args.Length && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) _captureDelaySec = d;
             else if (args[i] == "--quit-after-capture") _quitAfterCapture = true;
+            else if (args[i] == "--data-dir" && i + 1 < args.Length)
+                SettingsStore.SetDataDirectoryOverride(args[++i]);
+            else if (args[i] == "--force-rssi" && i + 1 < args.Length
+                     && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var fr))
+                _forceRssi = fr;
+            else if (args[i] == "--force-perdu") _forcePerdu = true;
             else if (args[i] == "--measure-rate" && i + 1 < args.Length
                      && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var mr))
                 _measureRateSec = mr;
@@ -112,12 +119,6 @@ public partial class MainWindow : Window
             UiThemeKind.Light => 1,
             UiThemeKind.System => 2,
             _ => 0,
-        };
-        ThemeQuickButton.Content = themeToApply switch
-        {
-            UiThemeKind.Light => "Clair",
-            UiThemeKind.System => "Système",
-            _ => "Sombre",
         };
         RefreshApkQr();
         RefreshKeyStatus();
@@ -292,11 +293,16 @@ public partial class MainWindow : Window
     {
         double now = MonoClock.Now;
 
-        if (_demo && now - _lastDemoSample >= 0.25)
+        if (_demo && !_forcePerdu && now - _lastDemoSample >= 0.25)
         {
             _lastDemoSample = now;
-            AcceptSample(now, _sim.Next(now - _demoStart));
+            double rssi = _forceRssi ?? _sim.Next(now - _demoStart);
+            AcceptSample(now, rssi);
             lock (_authLock) _lastAuthT = now;
+        }
+        else if (_demo && _forcePerdu)
+        {
+            lock (_authLock) _lastAuthT = null;
         }
 
         var snap = _engine.Evaluate(now);
@@ -341,7 +347,7 @@ public partial class MainWindow : Window
             ProximityState.Proche => ("PROCHE", GreenBrush),
             ProximityState.Hesitant => ("HÉSITANT", AmberBrush),
             ProximityState.Loin => ("LOIN", RedBrush),
-            ProximityState.Perdu => ("PERDU", VioletBrush),
+            ProximityState.Perdu => ("PERDU", RedBrush),
             _ => ("RECHERCHE", GrayBrush),
         };
         StateText.Text = text;
@@ -350,14 +356,21 @@ public partial class MainWindow : Window
 
         string detail;
         if (!_verifier.HasKey && !_demo)
-            detail = "Aucune clé d'appairage : appairez le téléphone (bouton « Afficher le QR d'appairage »).";
+            detail = "Aucune clé d'appairage : appairez le téléphone (panneau Appairage).";
         else if (s.Haut is null)
             detail = s.Etat == ProximityState.Perdu
-                ? $"Aucune annonce authentifiée depuis plus de {_settings.PerduApresSec:0} s."
+                ? $"Plus de signal authentifié depuis {_settings.PerduApresSec:0} s."
                 : "En attente d'une annonce authentifiée du téléphone…";
         else
-            detail = $"p75 {s.Haut:0.0} dBm  ·  p30 {s.Bas:0.0} dBm  ·  {s.AnnoncesFenetre} mesures sur {_settings.FenetreSec:0} s";
-        if (_controller.LastBlockReason is { } why) detail += "  ·  LOIN sans action : " + why;
+            detail = s.Etat switch
+            {
+                ProximityState.Proche => "Téléphone à proximité, signal stable.",
+                ProximityState.Hesitant => "Signal intermédiaire — ni proche ni loin confirmé.",
+                ProximityState.Loin => "Téléphone éloigné — verrouillage si la confirmation aboutit.",
+                ProximityState.Perdu => "Plus de signal authentifié.",
+                _ => $"Signal {s.Haut:0.0} dBm · {s.AnnoncesFenetre} mesures sur {_settings.FenetreSec:0} s.",
+            };
+        if (_controller.LastBlockReason is { } why) detail += " · LOIN sans action : " + why;
         DetailText.Text = detail;
 
         ScannerText.Text = _demo ? "signal de démonstration (Bluetooth ignoré)"
@@ -365,6 +378,23 @@ public partial class MainWindow : Window
         ScannerText.Foreground = _demo || _scannerOk ? GrayBrush : RedBrush;
 
         var inv = CultureInfo.InvariantCulture;
+        StSignal.Text = s.Dernier is null ? "–" : $"{s.Dernier:0} dBm";
+        if (s.EcartType is null || s.AnnoncesFenetre < 3)
+            StStability.Text = s.Haut is null ? "–" : "en cours";
+        else if (s.EcartType <= 3)
+            StStability.Text = "stable";
+        else if (s.EcartType <= 6)
+            StStability.Text = "variable";
+        else
+            StStability.Text = "instable";
+        if (s.SousLoin)
+        {
+            double left = Math.Max(0, s.ConfirmRequis - s.ConfirmEcoule);
+            StLockCountdown.Text = left <= 0.05 ? "imminent" : $"{left:0.0} s";
+        }
+        else
+            StLockCountdown.Text = "–";
+
         StRate.Text = s.AnnoncesParSec.ToString("0.0", inv);
         StLast.Text = s.Dernier is null ? "–" : $"{s.Dernier:0} dBm";
         StMinMax.Text = s.Min is null ? "–" : $"{s.Min:0} / {s.Max:0}";
@@ -372,7 +402,7 @@ public partial class MainWindow : Window
         StSlope.Text = s.Pente is null ? "–" : $"{s.Pente:+0.0;-0.0;0.0} dB/s";
         StConfirm.Text = s.SousLoin ? $"{s.ConfirmEcoule:0.0} / {s.ConfirmRequis:0} s" + (s.TendanceDescendante ? " ↓" : "") : "–";
         StAuth.Text = authenticated ? "oui" : "non";
-        StAuth.Foreground = authenticated ? GreenBrush : RedBrush;
+        AuthIcon.Fill = authenticated ? GreenBrush : GrayBrush;
         StSource.Text = _demo ? "démo (simulé)" : authenticated ? "BLE chiffré PXK1" : "–";
         StSilence.Text = s.SilenceSec is null ? "–" : $"{s.SilenceSec:0.0} s";
         StRejects.Text = _verifier.Rejects.ToString();
@@ -391,7 +421,9 @@ public partial class MainWindow : Window
         }
         GraphRenderer.Draw(GraphCanvas, new GraphData(
             now, _graphSpan, _engine.GetSeries(now, _graphSpan + 1), _engine.GetHistory(now, _graphSpan + 1),
-            _settings, msg, AutoScale: _settings.GraphAutoScale));
+            _settings, msg, AutoScale: _settings.GraphAutoScale,
+            ShowRaw: GraphShowRawCheck.IsChecked == true,
+            ShowOutliers: GraphShowOutliersCheck.IsChecked == true));
     }
 
     private void GraphAutoScale_Click(object sender, RoutedEventArgs e)
@@ -401,29 +433,17 @@ public partial class MainWindow : Window
         if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
     }
 
+    private void GraphSeries_Click(object sender, RoutedEventArgs e)
+    {
+        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+    }
+
     private void ThemeCombo_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (!IsLoaded) return;
         if (ThemeCombo.SelectedItem is not System.Windows.Controls.ComboBoxItem item) return;
         var kind = ParseThemeTag(item.Tag as string);
         ApplyTheme(kind, persist: _captureThemeOverride is null);
-    }
-
-    private void ThemeQuick_Click(object sender, RoutedEventArgs e)
-    {
-        var next = _settings.Theme switch
-        {
-            UiThemeKind.Dark => UiThemeKind.Light,
-            UiThemeKind.Light => UiThemeKind.System,
-            _ => UiThemeKind.Dark,
-        };
-        ThemeCombo.SelectedIndex = next switch
-        {
-            UiThemeKind.Light => 1,
-            UiThemeKind.System => 2,
-            _ => 0,
-        };
-        ApplyTheme(next, persist: _captureThemeOverride is null);
     }
 
     private static UiThemeKind ParseThemeTag(string? tag) => tag switch
@@ -443,12 +463,6 @@ public partial class MainWindow : Window
         }
         bool wantDark = kind == UiThemeKind.Dark || (kind == UiThemeKind.System && ThemeApplier.IsSystemDark());
         WindowHelper.ApplyDarkTitleBar(this, wantDark);
-        ThemeQuickButton.Content = kind switch
-        {
-            UiThemeKind.Light => "Clair",
-            UiThemeKind.System => "Système",
-            _ => "Sombre",
-        };
     }
 
     private void GraphCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -514,10 +528,8 @@ public partial class MainWindow : Window
     private void UpdateModeBadge()
     {
         bool real = _controller.RealMode;
-        ModeBadgeText.Text = real ? "MODE RÉEL" : "SIMULATION";
-        ModeBadgeText.Foreground = real ? RedBrush : GreenBrush;
-        ModeBadge.Background = new SolidColorBrush(real ? Color.FromRgb(0x4A, 0x1F, 0x1F) : Color.FromRgb(0x1F, 0x3A, 0x2B));
         RealModeToggle.IsChecked = real;
+        RealModeToggle.Content = real ? "Mode réel" : "Simulation";
     }
 
     private void DemoCheck_Click(object sender, RoutedEventArgs e) => SetDemo(DemoCheck.IsChecked == true);
@@ -568,13 +580,13 @@ public partial class MainWindow : Window
         var c = _settings.Clone();
         var fields = new (string Name, string Text, Action<double> Set)[]
         {
-            ("Entrée PROCHE", TbEntree.Text, v => c.EntreeProche = v),
-            ("Sortie PROCHE", TbSortie.Text, v => c.SortieProche = v),
-            ("LOIN", TbLoin.Text, v => c.Loin = v),
+            ("Seuil proche", TbEntree.Text, v => c.EntreeProche = v),
+            ("Seuil de sortie", TbSortie.Text, v => c.SortieProche = v),
+            ("Seuil loin", TbLoin.Text, v => c.Loin = v),
             ("Confirmation LOIN", TbConfirmLoin.Text, v => c.ConfirmLoinSec = v),
             ("Confirmation tendance", TbConfirmTend.Text, v => c.ConfirmTendanceSec = v),
-            ("Fenêtre", TbFenetre.Text, v => c.FenetreSec = v),
-            ("PERDU après", TbPerdu.Text, v => c.PerduApresSec = v),
+            ("Fenêtre d'estimation", TbFenetre.Text, v => c.FenetreSec = v),
+            ("Considéré perdu après", TbPerdu.Text, v => c.PerduApresSec = v),
             ("Pente de tendance", TbPente.Text, v => c.PenteTendance = v),
         };
         foreach (var f in fields)
@@ -734,6 +746,23 @@ public partial class MainWindow : Window
     {
         ApkUrlBox.Text = ProximitySettings.DefaultApkUrl;
         ApkUrl_Click(sender, e);
+    }
+
+    private void ApkLink_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var url = string.IsNullOrWhiteSpace(ApkUrlBox.Text) ? _settings.ApkUrl : ApkUrlBox.Text.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            MessageBox.Show(this, "Lien APK invalide.", "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Impossible d'ouvrir le navigateur : " + ex.Message, "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     // ------------------------------------------------------------------ application
