@@ -34,7 +34,7 @@
 |------|--------|------|
 | Exe 1.2.2 | `9c61c14` | Fait — ApkUrl / MAJ / allowlist hôtes |
 | Android 1.2.4 | `f7f283c` (+ fix inputStream) | Fait — allowlist + message compte |
-| Docs / version.json | `7986a24` | Fait — grep drive vide |
+| Docs / version.json | `7986a24` | Fait — aucune mention de source tierce |
 | Builds locaux | (journal) | Exe + APK SHA ci-dessus ; Desktop exe intact |
 
 ### Captures (`C:\Users\e.koenig\Desktop\Outils\ble-proximite\captures-design`)
