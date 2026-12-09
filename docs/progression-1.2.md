@@ -83,6 +83,6 @@ Note P0 : `SettingsStore.SetDataDirectoryOverride` pour `--data-dir` (isolation 
 
 | Bloc | Commit | État |
 |------|--------|------|
-| P1.9 MainWindow | (ce commit) | ViewModel état UI, `JournalUiService` / `UpdateUiService` / `SettingsUiService`, `ProximityRuntime`, `IBleAdvertisementSource` + `ReplayBleAdvertisementSource` (tests) ; `MainWindow` ~730 lignes (binding + dialogues) |
+| P1.9 MainWindow | `8bec088` | ViewModel état UI, `JournalUiService` / `UpdateUiService` / `SettingsUiService`, `ProximityRuntime`, `IBleAdvertisementSource` + `ReplayBleAdvertisementSource` (tests) ; `MainWindow` ~730 lignes (binding + dialogues) |
 
 Aucun remote, aucun push.
