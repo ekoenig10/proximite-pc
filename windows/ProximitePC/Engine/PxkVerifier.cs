@@ -53,6 +53,10 @@ public sealed class PxkVerifier
     public bool HasKey => _key is not null;
     public int Rejects { get; private set; }
     public string LastRejectReason { get; private set; } = "";
+    /// <summary>Dernier compteur vu (accepte ou rejete) — jamais le HMAC.</summary>
+    public long LastCounter { get; private set; } = -1;
+    /// <summary>keyId public (8 hex) du dernier payload parse, ou vide.</summary>
+    public string LastKeyIdHex { get; private set; } = "";
 
     public static byte[] ComputeKeyId(byte[] key) => SHA256.HashData(key).AsSpan(0, 4).ToArray();
 
@@ -92,9 +96,12 @@ public sealed class PxkVerifier
     {
         if (_key is null || _keyId is null) return PxkStatus.PasDeCle;
         if (data.Length != PayloadLength || data[0] != Version) return PxkStatus.Format;
+
+        LastKeyIdHex = Convert.ToHexString(data.Slice(1, 4).ToArray()).ToLowerInvariant();
         if (!data.Slice(1, 4).SequenceEqual(_keyId)) return PxkStatus.AutreCle;
 
         long counter = ((long)data[5] << 24) | ((long)data[6] << 16) | ((long)data[7] << 8) | data[8];
+        LastCounter = counter;
         long current = CurrentCounter(now);
 
         lock (_lock)

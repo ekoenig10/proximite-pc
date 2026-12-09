@@ -36,6 +36,8 @@ public partial class MainWindow : Window
 
     private double? _lastAuthT;
     private double _lastRejectLogT = double.NegativeInfinity;
+    private ProximityState? _lastLoggedEtat;
+    private double _lastRateLogT = double.NegativeInfinity;
     private volatile bool _scannerOk = true;
     private string _scannerMsg = "démarrage…";
     private bool _demo;
@@ -88,6 +90,7 @@ public partial class MainWindow : Window
         if (args.Contains("--demo")) _captureForceDemo = true;
 
         _settings = SettingsStore.Load();
+        _journal.MinimumLevel = _settings.JournalLevel;
         // Capture thème : n'écrit PAS reglages.json (override local uniquement).
         var themeToApply = _captureThemeOverride ?? _settings.Theme;
         ThemeApplier.Apply(themeToApply);
@@ -126,6 +129,7 @@ public partial class MainWindow : Window
         VersionText.Text = $"ProximitePC {UpdateChecker.CurrentVersion} · mises à jour : " +
                            (UpdateConfig.Enabled ? $"{UpdateConfig.GITHUB_OWNER}/{UpdateConfig.GITHUB_REPO}" : "désactivées (source non configurée)");
         UpdateModeBadge();
+        JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Debug ? 1 : 0;
         if (_settings.Loin <= Calibrator.LoinPrudentMax && Math.Abs(_settings.Loin - (-88)) < 0.1)
             _journal.Write("seuils prudents actifs : ≤ 2 m = PROCHE, LOIN au-delà ~5 m (entrée/sortie/loin = "
                            + $"{_settings.EntreeProche:0}/{_settings.SortieProche:0}/{_settings.Loin:0} dBm)");
@@ -137,7 +141,11 @@ public partial class MainWindow : Window
         }
 
         _journal.Write($"ProximitePC {UpdateChecker.CurrentVersion} démarré - MODE SIMULATION (aucune action réelle) - clé d'appairage : " +
-                       (_verifier.HasKey ? "présente" : "absente"));
+                       (_verifier.HasKey ? "présente" : "absente") +
+                       $" - journal={_settings.JournalLevel} dossier={_journal.DirectoryPath}");
+        _journal.Write($"réglages : entrée={_settings.EntreeProche:0} sortie={_settings.SortieProche:0} loin={_settings.Loin:0} " +
+                       $"fenêtre={_settings.FenetreSec:0.##}s confirm={_settings.ConfirmLoinSec:0.##}/{_settings.ConfirmTendanceSec:0.##}s " +
+                       $"perdu={_settings.PerduApresSec:0.##}s pente={_settings.PenteTendance:0.##}");
         if (_settings.FenetreSec > 3.5 || _settings.ConfirmLoinSec > 5.5)
             _journal.Write("réactivité : fenetre/confirm chargées depuis reglages.json (" +
                            $"{_settings.FenetreSec:0}/{_settings.ConfirmLoinSec:0} s). « Valeurs par défaut » → 3/5 s.");
@@ -194,17 +202,24 @@ public partial class MainWindow : Window
             if (dedup == DedupOutcome.DuplicateIgnored)
             {
                 if (_measureRateSec is not null) Interlocked.Increment(ref _measureDupCount);
+                _journal.Debug(
+                    $"annonce auth doublon ignoré rssi={a.Rssi} compteur={v.LastCounter} keyId={v.LastKeyIdHex}" +
+                    (a.IsScanResponse ? " scanRsp" : ""));
                 ScheduleUiRefresh();
                 return;
             }
 
             if (_measureRateSec is not null) Interlocked.Increment(ref _measureUniqueCount);
+            _journal.Debug(
+                $"annonce auth rssi={a.Rssi} compteur={v.LastCounter} keyId={v.LastKeyIdHex}" +
+                (a.IsScanResponse ? " scanRsp" : ""));
             AcceptSample(a.T, a.Rssi);
             ScheduleUiRefresh();
         }
-        else if (status is PxkStatus.HorsFenetre or PxkStatus.Rejeu or PxkStatus.HmacInvalide)
+        else if (status is PxkStatus.HorsFenetre or PxkStatus.Rejeu or PxkStatus.HmacInvalide or PxkStatus.AutreCle or PxkStatus.Format)
         {
-            // limite le bruit du journal : au plus une ligne toutes les 30 s
+            _journal.Debug($"annonce rejetée : {v.LastRejectReason} compteur={v.LastCounter} keyId={v.LastKeyIdHex} rssi={a.Rssi}");
+            // limite le bruit info : au plus une ligne toutes les 30 s
             double now = a.T;
             if (now - _lastRejectLogT >= 30)
             {
@@ -265,7 +280,7 @@ public partial class MainWindow : Window
         bool changed = ok != _scannerOk || message != _scannerMsg;
         _scannerOk = ok;
         _scannerMsg = message;
-        if (changed) _journal.Write("scanner BLE : " + message);
+        if (changed) _journal.Write(ok ? "scanner BLE : " + message : "erreur scanner BLE : " + message);
     }
 
     // ------------------------------------------------------------------ boucle
@@ -287,6 +302,23 @@ public partial class MainWindow : Window
         lock (_authLock)
             authenticated = _demo || (_lastAuthT is not null && now - _lastAuthT.Value <= _settings.PerduApresSec);
         _controller.Process(snap, scannerError: !_demo && !_scannerOk, authenticated: authenticated);
+
+        if (_lastLoggedEtat != snap.Etat)
+        {
+            _journal.Write(
+                $"état UI {_lastLoggedEtat?.ToString() ?? "–"} → {snap.Etat} · " +
+                $"p75={snap.Haut?.ToString("0.0") ?? "–"} p45={snap.Bas?.ToString("0.0") ?? "–"} " +
+                $"pente={snap.Pente?.ToString("0.0") ?? "–"} n={snap.AnnoncesFenetre} " +
+                $"seuils={_settings.EntreeProche:0}/{_settings.SortieProche:0}/{_settings.Loin:0} fenêtre={_settings.FenetreSec:0.##}s");
+            _lastLoggedEtat = snap.Etat;
+        }
+        if (now - _lastRateLogT >= 30)
+        {
+            _lastRateLogT = now;
+            _journal.Debug(
+                $"taux uniques={snap.AnnoncesParSec:0.00}/s échantillons={snap.Total} " +
+                $"auth_vus={_deduper.TotalSeen} uniques={_deduper.TotalUnique} doublons={_deduper.TotalDuplicates}");
+        }
 
         foreach (var kv in _devices)
             if (now - kv.Value > 30) _devices.TryRemove(kv.Key, out _);
@@ -758,13 +790,42 @@ public partial class MainWindow : Window
 
     private void OpenLog_Click(object sender, RoutedEventArgs e)
     {
-        var path = _journal.FilePath;
-        if (!File.Exists(path))
+        try
         {
-            MessageBox.Show(this, "Pas encore de journal.", "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
+            Directory.CreateDirectory(_journal.DirectoryPath);
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + _journal.DirectoryPath + "\"") { UseShellExecute = true });
         }
-        Process.Start(new ProcessStartInfo("notepad.exe", "\"" + path + "\"") { UseShellExecute = true });
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Impossible d'ouvrir le dossier des journaux : " + ex.Message, "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ExportCsv_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = _journal.ExportCsv();
+            _journal.Write("export CSV : " + Path.GetFileName(path));
+            MessageBox.Show(this, "CSV exporté :\n" + path, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Export impossible : " + ex.Message, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void JournalLevel_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        var level = JournalLevelCombo.SelectedIndex == 1 ? LogLevel.Debug : LogLevel.Info;
+        _journal.MinimumLevel = level;
+        var s = _settings.Clone();
+        s.JournalLevel = level;
+        _settings = s;
+        try { SettingsStore.Save(s); } catch { /* optionnel */ }
+        _journal.Write($"niveau de journal : {level}");
     }
 
     // ------------------------------------------------------------------ capture (verification visuelle)

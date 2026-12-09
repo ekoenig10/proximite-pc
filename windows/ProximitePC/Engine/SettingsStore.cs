@@ -38,6 +38,9 @@ public sealed class ProximitySettings
 
     public UiThemeKind Theme { get; set; } = UiThemeKind.Dark;
 
+    /// <summary>Niveau de journal : Info (défaut) ou Debug (annonces détaillées).</summary>
+    public LogLevel JournalLevel { get; set; } = LogLevel.Info;
+
     public ProximitySettings Clone() => (ProximitySettings)MemberwiseClone();
 
     /// <summary>Retourne null si les reglages sont coherents, sinon un message d'erreur en francais.</summary>

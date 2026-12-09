@@ -91,12 +91,12 @@ public class StorageTests : IDisposable
     [Fact]
     public void Journal_ecrit_sans_planter()
     {
-        var j = new Journal(Path.Combine(_dir, "sous", "journal.log"));
+        var j = new Journal(Path.Combine(_dir, "sous", "journaux"));
         j.Write("test 1");
         j.Write("test 2");
         var lines = File.ReadAllLines(j.FilePath);
         Assert.Equal(2, lines.Length);
-        Assert.EndsWith("test 2", lines[1]);
+        Assert.Contains("test 2", lines[1]);
     }
 }
 

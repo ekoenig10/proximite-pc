@@ -99,10 +99,14 @@ class BeaconService : Service() {
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                BluetoothAdapter.STATE_ON -> demarrerEmission()
+                BluetoothAdapter.STATE_ON -> {
+                    AppJournal.info(this@BeaconService, "Bluetooth rallumé → redémarrage émission")
+                    demarrerEmission()
+                }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                     set = null; callbackActif = null; demarrageEnCours = false
                     etat = "Bluetooth éteint"
+                    AppJournal.info(this@BeaconService, "Bluetooth éteint")
                 }
             }
         }
@@ -114,6 +118,8 @@ class BeaconService : Service() {
         super.onCreate()
         instance = this
         migrerPrefsSiBesoin(this)
+        AppJournal.init(this)
+        AppJournal.info(this, "service créé · intervalle=${intervalleMs(this)} ms TX=${libelleTx(txNiveau(this))}")
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CANAL) == null) {
             // LOW (pas MIN) : FGS plus visible / moins agressivement tué sur Samsung
@@ -202,19 +208,36 @@ class BeaconService : Service() {
                         set = s
                         etat = "émission active (~${intervalleMs(this@BeaconService)} ms, TX $txPower dBm)"
                         derniereMaj = System.currentTimeMillis()
+                        AppJournal.info(
+                            this@BeaconService,
+                            "onAdvertisingSetStarted OK · TX effectif=$txPower dBm · intervalle=${intervalleMs(this@BeaconService)} ms · compteur=$compteurEmis"
+                        )
                     } else {
                         set = null; etat = "échec démarrage émission (code $status)"
+                        AppJournal.info(this@BeaconService, "onAdvertisingSetStarted échec code=$status")
                     }
                 }
                 override fun onAdvertisingDataSet(s: AdvertisingSet?, status: Int) {
-                    if (status == ADVERTISE_SUCCESS) { derniereMaj = System.currentTimeMillis(); majCount++ }
-                    else etat = "échec mise à jour (code $status)"
+                    if (status == ADVERTISE_SUCCESS) {
+                        derniereMaj = System.currentTimeMillis(); majCount++
+                        AppJournal.debug(this@BeaconService, "renouvellement compteur=$compteurEmis")
+                    } else {
+                        etat = "échec mise à jour (code $status)"
+                        AppJournal.info(this@BeaconService, "échec setAdvertisingData code=$status")
+                    }
                 }
                 override fun onScanResponseDataSet(s: AdvertisingSet?, status: Int) {
-                    // même payload : succès silencieux
-                    if (status != ADVERTISE_SUCCESS) etat = "échec scan response (code $status)"
+                    if (status != ADVERTISE_SUCCESS) {
+                        etat = "échec scan response (code $status)"
+                        AppJournal.info(this@BeaconService, "échec setScanResponseData code=$status")
+                    }
                 }
-                override fun onAdvertisingSetStopped(s: AdvertisingSet?) { if (s == set) set = null }
+                override fun onAdvertisingSetStopped(s: AdvertisingSet?) {
+                    if (s == set) {
+                        set = null
+                        AppJournal.info(this@BeaconService, "advertising set arrêté")
+                    }
+                }
             }
             callbackActif = cb
             demarrageEnCours = true
@@ -271,6 +294,7 @@ class BeaconService : Service() {
     }
 
     override fun onDestroy() {
+        AppJournal.info(this, "service détruit · majCount=$majCount")
         try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
         getSystemService(AlarmManager::class.java).cancel(alarmeIntent())
         try {

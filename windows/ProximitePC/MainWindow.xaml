@@ -102,7 +102,19 @@
             <!-- Journal -->
             <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="12,8">
                 <StackPanel>
-                    <TextBlock Text="JOURNAL (dernières lignes)" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
+                    <Grid Margin="0,0,0,4">
+                        <TextBlock Text="JOURNAL (dernières lignes)" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <TextBlock Text="Niveau" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <ComboBox x:Name="JournalLevelCombo" Width="90" SelectionChanged="JournalLevel_Changed">
+                                <ComboBoxItem Content="Info"/>
+                                <ComboBoxItem Content="Debug"/>
+                            </ComboBox>
+                            <Button Content="Dossier journaux" Margin="8,0,0,0" Padding="10,2" Click="OpenLog_Click"
+                                    ToolTip="%APPDATA%\ble-proximite\journaux\"/>
+                            <Button Content="Exporter CSV" Margin="6,0,0,0" Padding="10,2" Click="ExportCsv_Click"/>
+                        </StackPanel>
+                    </Grid>
                     <TextBlock x:Name="LogText" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource DimBrush}" TextWrapping="NoWrap"
                                TextTrimming="CharacterEllipsis" Height="84"/>
                 </StackPanel>
@@ -238,7 +250,8 @@
                         <CheckBox x:Name="AutoStartCheck" Content="Démarrer à l'ouverture de session (HKCU\Run)" Click="AutoStart_Click"/>
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <Button x:Name="UpdateButton" Content="Vérifier les mises à jour" Click="Update_Click"/>
-                            <Button Content="Ouvrir le journal" Margin="8,0,0,0" Click="OpenLog_Click"/>
+                            <Button Content="Dossier des journaux" Margin="8,0,0,0" Click="OpenLog_Click"/>
+                            <Button Content="Exporter CSV" Margin="8,0,0,0" Click="ExportCsv_Click"/>
                         </StackPanel>
                         <TextBlock x:Name="VersionText" Style="{StaticResource Dim}" Margin="0,10,0,0"/>
                     </StackPanel>

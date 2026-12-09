@@ -131,13 +131,13 @@ public sealed class ActionController
 
                 _blockedLogged = false;
                 LastBlockReason = null;
-                _log($"etat : {_lastDecision?.ToString() ?? "-"} -> LOIN");
+                _log($"transition {_lastDecision?.ToString() ?? "-"} -> LOIN · {DescribeSnap(snap)}");
                 if (snap.Now - _lastActionT >= AntiRebondSec)
                 {
                     ReleaseSleep();
-                    _log(prefix + "LOIN confirme -> verrouiller la session (LockWorkStation)");
+                    _log(prefix + $"verrouillage autorisé · {DescribeSnap(snap)} → LockWorkStation");
                     if (RealMode) Safe(_system.LockWorkstation);
-                    _log(prefix + "LOIN confirme -> eteindre l'ecran");
+                    _log(prefix + "LOIN confirmé → éteindre l'écran");
                     if (RealMode) Safe(_system.MonitorOff);
                     _lastActionT = snap.Now;
                     _lastLockT = snap.Now;
@@ -150,8 +150,8 @@ public sealed class ActionController
             case Decision.Proche:
                 _blockedLogged = false;
                 LastBlockReason = null;
-                _log($"etat : {_lastDecision?.ToString() ?? "-"} -> PROCHE");
-                _log(prefix + "PROCHE -> empecher la mise en veille");
+                _log($"transition {_lastDecision?.ToString() ?? "-"} -> PROCHE · {DescribeSnap(snap)}");
+                _log(prefix + "PROCHE → empêcher la mise en veille");
                 if (RealMode)
                 {
                     Safe(() => _system.PreventSleep(true));
@@ -159,14 +159,14 @@ public sealed class ActionController
                 }
                 if (snap.Now - _lastActionT >= AntiRebondSec)
                 {
-                    _log(prefix + "PROCHE -> rallumer l'ecran");
+                    _log(prefix + "PROCHE → rallumer l'écran");
                     if (RealMode) Safe(_system.MonitorOn);
                     _lastActionT = snap.Now;
                 }
                 break;
             default:
                 _blockedLogged = false;
-                _log($"etat : {_lastDecision?.ToString() ?? "-"} -> HESITANT (aucune action)");
+                _log($"transition {_lastDecision?.ToString() ?? "-"} -> HÉSITANT (aucune action) · {DescribeSnap(snap)}");
                 ReleaseSleep();
                 break;
         }
@@ -213,4 +213,10 @@ public sealed class ActionController
         try { a(); }
         catch (Exception ex) { _log("erreur action systeme : " + ex.GetType().Name); }
     }
+
+    private static string DescribeSnap(EngineSnapshot s) =>
+        $"etat={s.Etat} p75={Fmt(s.Haut)} p45={Fmt(s.Bas)} pente={Fmt(s.Pente)} " +
+        $"n={s.AnnoncesFenetre} taux={s.AnnoncesParSec:0.00}/s confirm={s.ConfirmEcoule:0.0}/{s.ConfirmRequis:0.0}s";
+
+    private static string Fmt(double? v) => v is null ? "–" : v.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 }

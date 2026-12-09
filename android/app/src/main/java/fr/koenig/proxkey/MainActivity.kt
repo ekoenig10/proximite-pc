@@ -17,6 +17,8 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.WindowManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -68,6 +70,8 @@ class MainActivity : Activity() {
         val bOublier = Button(this).apply { text = "Oublier la clé" }
         val bMaj = Button(this).apply { text = "Vérifier les mises à jour" }
         val bSource = Button(this).apply { text = "Source des mises à jour (URL version.json)" }
+        val bJournal = Button(this).apply { text = "Consulter le journal" }
+        val bJournalNiv = Button(this).apply { text = "Niveau journal : …" }
         val info = TextView(this).apply {
             textSize = 13f; setPadding(0, pad, 0, 0)
             text = "v${BuildConfig.VERSION_NAME} — émission ~100 ms / TX HIGH par défaut. " +
@@ -75,8 +79,13 @@ class MainActivity : Activity() {
                 "La clé est rangée dans le coffre Android (Keystore) et n'est jamais affichée. " +
                 "Sans exemption batterie Samsung, l'émission est souvent limitée à ~1 annonce/s."
         }
+        AppJournal.init(this)
+        fun rafraichirNivJournal() {
+            bJournalNiv.text = "Niveau journal : " + AppJournal.level(this).name.lowercase()
+        }
+        rafraichirNivJournal()
         // Batterie en évidence juste sous le switch d'émission
-        listOf(tEtat, tDetail, swOn, bBatterie, bIntervalle, bTx, bScan, bManuel, bOublier, bMaj, bSource, info).forEach { col.addView(it) }
+        listOf(tEtat, tDetail, swOn, bBatterie, bIntervalle, bTx, bScan, bManuel, bOublier, bMaj, bSource, bJournal, bJournalNiv, info).forEach { col.addView(it) }
         setContentView(ScrollView(this).apply { addView(col) })
 
         swOn.setOnCheckedChangeListener { _, on ->
@@ -112,6 +121,16 @@ class MainActivity : Activity() {
         }
         bMaj.setOnClickListener { verifierMisesAJour() }
         bSource.setOnClickListener { saisirSourceMaj() }
+        bJournal.setOnClickListener { afficherJournal() }
+        bJournalNiv.setOnClickListener {
+            val niveaux = arrayOf("info", "debug")
+            val cur = if (AppJournal.level(this) == AppJournal.Level.DEBUG) 1 else 0
+            AlertDialog.Builder(this).setTitle("Niveau du journal")
+                .setSingleChoiceItems(niveaux, cur) { d, i ->
+                    AppJournal.setLevel(this, if (i == 1) AppJournal.Level.DEBUG else AppJournal.Level.INFO)
+                    rafraichirNivJournal(); d.dismiss()
+                }.setNegativeButton("Annuler", null).show()
+        }
         bScan.setOnClickListener { scannerQr() }
         bManuel.setOnClickListener {
             val e = EditText(this).apply {
@@ -313,5 +332,36 @@ class MainActivity : Activity() {
             "Arrière-plan batterie : OK (ouvrir les réglages)"
         else
             "Autoriser en arrière-plan (batterie — obligatoire)"
+    }
+
+    /** Consultation + export du journal (partage texte / presse-papiers, sans permission réseau). */
+    private fun afficherJournal() {
+        val texte = AppJournal.readTail(this)
+        val tv = TextView(this).apply {
+            text = texte
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(24, 16, 24, 16)
+        }
+        val scroll = ScrollView(this).apply { addView(tv) }
+        AlertDialog.Builder(this)
+            .setTitle("Journal local")
+            .setView(scroll)
+            .setPositiveButton("Partager") { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Proximité PC journal")
+                    putExtra(Intent.EXTRA_TEXT, texte)
+                }
+                startActivity(Intent.createChooser(send, "Exporter le journal"))
+            }
+            .setNeutralButton("Presse-papiers") { _, _ ->
+                val cm = getSystemService(ClipboardManager::class.java)
+                cm.setPrimaryClip(ClipData.newPlainText("journal", texte))
+                Toast.makeText(this, "Journal copié", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Fermer", null)
+            .show()
     }
 }
