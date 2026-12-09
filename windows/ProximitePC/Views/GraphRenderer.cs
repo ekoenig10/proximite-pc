@@ -26,24 +26,11 @@ public static class GraphRenderer
     public const double AutoMarginDb = 2;
     public const double LabelMinGapPx = 14;
 
-    // Bandes neutres 6–8 % (vert / ambre / rouge thème — pas de teinte brune/teal)
-    private static Brush BandProcheBrush() => AlphaBrush("GreenBrush", 0x14, 0x3D, 0xDC, 0x84);
-    private static Brush BandHesitantBrush() => AlphaBrush("AmberBrush", 0x12, 0xFF, 0xB0, 0x20);
-    private static Brush BandLoinBrush() => AlphaBrush("RedBrush", 0x14, 0xFF, 0x6B, 0x6B);
-
-    private static Brush AlphaBrush(string key, byte a, byte r, byte g, byte b)
-    {
-        try
-        {
-            if (Application.Current?.Resources[key] is SolidColorBrush br)
-            {
-                var c = br.Color;
-                return Frozen(Color.FromArgb(a, c.R, c.G, c.B));
-            }
-        }
-        catch { /* fallback */ }
-        return Frozen(Color.FromArgb(a, r, g, b));
-    }
+    // Bandes fixes à ~7–8 % : palette vive (pas les verts/ambres assombris du thème clair,
+    // qui donnaient un brun sous le vert sur fond sombre).
+    private static Brush BandProcheBrush() => Frozen(Color.FromArgb(0x14, 0x3D, 0xDC, 0x84));
+    private static Brush BandHesitantBrush() => Frozen(Color.FromArgb(0x14, 0xFF, 0xC1, 0x07));
+    private static Brush BandLoinBrush() => Frozen(Color.FromArgb(0x14, 0xFF, 0x6B, 0x6B));
     private static readonly Brush GreenLine = Frozen(Color.FromRgb(0x3D, 0xDC, 0x84));
     private static readonly Brush RedLine = Frozen(Color.FromRgb(0xFF, 0x6B, 0x6B));
     private static readonly Brush RawFill = Frozen(Color.FromRgb(0x6B, 0x8C, 0xAE));

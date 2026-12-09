@@ -36,8 +36,14 @@ public sealed class ProximitySettings
 
     public UiThemeKind Theme { get; set; } = UiThemeKind.Dark;
 
-    /// <summary>Niveau de journal : Info ou Détaillé (défaut 1.2.3 — forensic complet).</summary>
+    /// <summary>Niveau de journal : Info ou Détaillé (défaut — forensic complet).</summary>
     public LogLevel JournalLevel { get; set; } = LogLevel.Detailed;
+
+    /// <summary>
+    /// True si l'utilisateur a choisi explicitement le niveau de journal dans l'UI.
+    /// Absent/false + Info → migration douce vers Détaillé (fichiers hérités).
+    /// </summary>
+    public bool JournalLevelUserChosen { get; set; }
 
     /// <summary>Surcharge utilisateur du propriétaire GitHub (vide = constante UpdateConfig).</summary>
     public string GithubOwner { get; set; } = "";
@@ -126,6 +132,7 @@ public static class SettingsStore
                 dirty = true;
             }
             if (s.SanitizeAggressiveThresholds()) dirty = true;
+            if (MigrateJournalLevelDefault(s)) dirty = true;
             if (dirty)
             {
                 try { Save(s, path); } catch { /* reglages optionnels */ }
@@ -147,5 +154,17 @@ public static class SettingsStore
         // Le mode reel n'est jamais dans ce fichier (pas de propriete RealMode).
         File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
         File.Move(tmp, path, overwrite: true);
+    }
+
+    /// <summary>
+    /// Si le niveau est encore Info sans choix UI explicite, bascule vers Détaillé
+    /// sans toucher aux autres réglages. Ne lit/écrit pas le profil Enzo hors Load.
+    /// </summary>
+    internal static bool MigrateJournalLevelDefault(ProximitySettings s)
+    {
+        if (s.JournalLevelUserChosen) return false;
+        if (s.JournalLevel == LogLevel.Detailed) return false;
+        s.JournalLevel = LogLevel.Detailed;
+        return true;
     }
 }

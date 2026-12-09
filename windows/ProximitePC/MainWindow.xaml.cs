@@ -1044,6 +1044,7 @@ public partial class MainWindow : Window
         _journal.MinimumLevel = level;
         var s = _settings.Clone();
         s.JournalLevel = level;
+        s.JournalLevelUserChosen = true;
         _settings = s;
         try { SettingsStore.Save(s); } catch { /* optionnel */ }
         _journal.Info(LogCategory.Ui, $"niveau de journal : {LevelLabel(old)} → {LevelLabel(level)}");
