@@ -1,0 +1,243 @@
+package fr.koenig.proxkey
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertisingSet
+import android.bluetooth.le.AdvertisingSetCallback
+import android.bluetooth.le.AdvertisingSetParameters
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+
+/**
+ * Service au premier plan : emet en continu l'annonce BLE chiffree et la renouvelle toutes les 30 s.
+ * Le renouvellement passe par une alarme exacte (reveille le CPU meme ecran eteint),
+ * puis AdvertisingSet.setAdvertisingData (pas d'arret / relance de l'emission).
+ */
+class BeaconService : Service() {
+
+    companion object {
+        const val CANAL = "pxk_emission"
+        const val NOTIF_ID = 1
+        const val PREFS = "pxk"
+
+        @Volatile var instance: BeaconService? = null
+        @Volatile var etat: String = "arrêté"
+        @Volatile var derniereMaj: Long = 0L
+        @Volatile var compteurEmis: Long = -1L
+        @Volatile var majCount: Long = 0L
+        @Volatile var demarreA: Long = 0L
+
+        fun isEnabled(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)
+        fun setEnabled(ctx: Context, v: Boolean) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", v).apply()
+
+        /** Intervalle d'annonce en ms : 100 (INTERVAL_LOW), 250 (INTERVAL_MEDIUM, defaut) ou 1000 (INTERVAL_HIGH). */
+        val INTERVALLES_MS = intArrayOf(100, 250, 1000)
+        const val INTERVALLE_DEFAUT_MS = 250
+        /** Puissance d'emission : 0 = LOW, 1 = MEDIUM, 2 = HIGH (defaut). */
+        const val TX_DEFAUT = 2
+
+        fun intervalleMs(ctx: Context): Int {
+            val v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("intervalle_ms", INTERVALLE_DEFAUT_MS)
+            return if (v in INTERVALLES_MS) v else INTERVALLE_DEFAUT_MS
+        }
+        fun setIntervalleMs(ctx: Context, v: Int) =
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("intervalle_ms", v).apply()
+
+        fun txNiveau(ctx: Context): Int {
+            val v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("tx_niveau", TX_DEFAUT)
+            return if (v in 0..2) v else TX_DEFAUT
+        }
+        fun setTxNiveau(ctx: Context, v: Int) =
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("tx_niveau", v).apply()
+
+        fun libelleTx(niveau: Int) = when (niveau) { 0 -> "LOW"; 1 -> "MEDIUM"; else -> "HIGH" }
+        fun libelleIntervalle(ms: Int) = if (ms >= 1000) "1 s" else "$ms ms"
+
+        fun start(ctx: Context) {
+            ctx.startForegroundService(Intent(ctx, BeaconService::class.java))
+        }
+
+        fun stop(ctx: Context) {
+            ctx.stopService(Intent(ctx, BeaconService::class.java))
+        }
+    }
+
+    private var set: AdvertisingSet? = null
+    private var callbackActif: AdvertisingSetCallback? = null
+    private var demarrageEnCours = false
+
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                BluetoothAdapter.STATE_ON -> demarrerEmission()
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    set = null; callbackActif = null; demarrageEnCours = false
+                    etat = "Bluetooth éteint"
+                }
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CANAL) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CANAL, "Émission proximité", NotificationManager.IMPORTANCE_MIN).apply {
+                    setShowBadge(false); description = "Signal BLE chiffré pour le PC"
+                }
+            )
+        }
+        val ouvrir = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = Notification.Builder(this, CANAL)
+            .setSmallIcon(R.drawable.ic_proxkey)
+            .setContentTitle("Proximité PC active")
+            .setContentText("Signal chiffré émis")
+            .setContentIntent(ouvrir)
+            .setOngoing(true)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+        startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        registerReceiver(btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        demarreA = System.currentTimeMillis()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!KeyVault.hasKey(this)) {
+            etat = "pas de clé : appairer d'abord"
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (set == null) demarrerEmission() else tick()
+        planifierTick()
+        return START_STICKY
+    }
+
+    private fun parametres(): AdvertisingSetParameters =
+        AdvertisingSetParameters.Builder()
+            .setLegacyMode(true)
+            .setConnectable(false)
+            .setScannable(false)
+            // LOW = 160 x 0,625 ms = 100 ms ; MEDIUM = 400 x 0,625 ms = 250 ms (défaut) ; HIGH = 1600 x 0,625 ms = 1 s
+            .setInterval(
+                when (intervalleMs(this)) {
+                    100 -> AdvertisingSetParameters.INTERVAL_LOW
+                    1000 -> AdvertisingSetParameters.INTERVAL_HIGH
+                    else -> AdvertisingSetParameters.INTERVAL_MEDIUM
+                }
+            )
+            .setTxPowerLevel(
+                when (txNiveau(this)) {
+                    0 -> AdvertisingSetParameters.TX_POWER_LOW
+                    1 -> AdvertisingSetParameters.TX_POWER_MEDIUM
+                    else -> AdvertisingSetParameters.TX_POWER_HIGH
+                }
+            )
+            .build()
+
+    private fun donnees(): AdvertiseData? {
+        val id = KeyVault.keyId(this) ?: return null
+        val c = Payload.counterNow()
+        val data = Payload.build(id, c, KeyVault.tag(c))
+        compteurEmis = c
+        return AdvertiseData.Builder()
+            .setIncludeDeviceName(false)
+            .setIncludeTxPowerLevel(false)
+            .addManufacturerData(Payload.COMPANY_ID, data)
+            .build()
+    }
+
+    @Synchronized
+    fun demarrerEmission() {
+        if (set != null || demarrageEnCours) return
+        try {
+            val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+            if (adapter == null || !adapter.isEnabled) { etat = "Bluetooth éteint"; return }
+            val adv = adapter.bluetoothLeAdvertiser ?: run { etat = "émission BLE indisponible"; return }
+            val d = donnees() ?: run { etat = "pas de clé"; return }
+            val cb = object : AdvertisingSetCallback() {
+                override fun onAdvertisingSetStarted(s: AdvertisingSet?, txPower: Int, status: Int) {
+                    demarrageEnCours = false
+                    if (status == ADVERTISE_SUCCESS && s != null) {
+                        set = s; etat = "émission active (TX $txPower dBm)"; derniereMaj = System.currentTimeMillis()
+                    } else {
+                        set = null; etat = "échec démarrage émission (code $status)"
+                    }
+                }
+                override fun onAdvertisingDataSet(s: AdvertisingSet?, status: Int) {
+                    if (status == ADVERTISE_SUCCESS) { derniereMaj = System.currentTimeMillis(); majCount++ }
+                    else etat = "échec mise à jour (code $status)"
+                }
+                override fun onAdvertisingSetStopped(s: AdvertisingSet?) { if (s == set) set = null }
+            }
+            callbackActif = cb
+            demarrageEnCours = true
+            adv.startAdvertisingSet(parametres(), d, null, null, null, cb)
+        } catch (e: SecurityException) {
+            demarrageEnCours = false
+            etat = "permission Bluetooth manquante"
+        }
+    }
+
+    /** Appelé toutes les 30 s par l'alarme : nouveau code tournant. */
+    fun tick() {
+        val pm = getSystemService(PowerManager::class.java)
+        val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "proxkey:maj")
+        wl.acquire(3_000)
+        try {
+            val s = set
+            if (s == null) demarrerEmission()
+            else try { donnees()?.let { s.setAdvertisingData(it) } } catch (e: SecurityException) { etat = "permission Bluetooth manquante" }
+        } finally {
+            if (wl.isHeld) wl.release()
+        }
+        planifierTick()
+    }
+
+    private fun alarmeIntent(): PendingIntent = PendingIntent.getBroadcast(
+        this, 1, Intent(this, TickReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun planifierTick() {
+        val am = getSystemService(AlarmManager::class.java)
+        // prochaine frontière de fenêtre de 30 s + 300 ms, en temps écoulé (insensible aux changements d'heure)
+        val maintenant = System.currentTimeMillis()
+        val delai = (Payload.FENETRE_MS - (maintenant % Payload.FENETRE_MS)) + 300
+        val quand = SystemClock.elapsedRealtime() + delai
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, quand, alarmeIntent())
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, quand, alarmeIntent())
+        }
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(btReceiver) } catch (_: Exception) {}
+        getSystemService(AlarmManager::class.java).cancel(alarmeIntent())
+        try {
+            val adv = getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeAdvertiser
+            callbackActif?.let { adv?.stopAdvertisingSet(it) }
+        } catch (_: SecurityException) {}
+        set = null; callbackActif = null; instance = null
+        etat = "arrêté"
+        super.onDestroy()
+    }
+}

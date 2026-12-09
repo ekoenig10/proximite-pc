@@ -1,0 +1,631 @@
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using ProximitePC.Ble;
+using ProximitePC.Engine;
+using ProximitePC.Views;
+
+namespace ProximitePC;
+
+public partial class MainWindow : Window
+{
+    private static readonly SolidColorBrush GreenBrush = new(Color.FromRgb(0x3D, 0xDC, 0x84));
+    private static readonly SolidColorBrush AmberBrush = new(Color.FromRgb(0xFF, 0xB0, 0x20));
+    private static readonly SolidColorBrush RedBrush = new(Color.FromRgb(0xFF, 0x5C, 0x5C));
+    private static readonly SolidColorBrush GrayBrush = new(Color.FromRgb(0x8E, 0x98, 0xAD));
+    private static readonly SolidColorBrush VioletBrush = new(Color.FromRgb(0xB3, 0x9D, 0xFF));
+
+    private readonly Journal _journal = new();
+    private readonly BleWatcher _ble = new();
+    private readonly SignalSimulator _sim = new();
+    private readonly ConcurrentDictionary<ulong, double> _devices = new();
+    private readonly object _authLock = new();
+    private readonly List<string> _logLines = new();
+    private readonly DispatcherTimer _timer;
+
+    private ProximitySettings _settings;
+    private ProximityEngine _engine;
+    private ActionController _controller;
+    private volatile PxkVerifier _verifier;
+
+    private double? _lastAuthT;
+    private double _lastRejectLogT = double.NegativeInfinity;
+    private volatile bool _scannerOk = true;
+    private string _scannerMsg = "démarrage…";
+    private bool _demo;
+    private double _demoStart;
+    private double _lastDemoSample = double.NegativeInfinity;
+    private double _graphSpan = 60;
+    private SampleFeed? _calFeed;
+    private EngineSnapshot? _lastSnap;
+
+    // Options de ligne de commande (verification visuelle)
+    private readonly string? _capturePath;
+    private readonly bool _quitAfterCapture;
+    private readonly double _captureDelaySec = 8;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        WindowHelper.ApplyDarkTitleBar(this);
+
+        var args = Environment.GetCommandLineArgs();
+        for (int i = 1; i < args.Length; i++)
+        {
+            if (args[i] == "--capture" && i + 1 < args.Length) _capturePath = args[++i];
+            else if (args[i] == "--capture-delay" && i + 1 < args.Length && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) _captureDelaySec = d;
+            else if (args[i] == "--quit-after-capture") _quitAfterCapture = true;
+        }
+
+        _settings = SettingsStore.Load();
+        _engine = new ProximityEngine(_settings);
+        _verifier = new PxkVerifier(DpapiKeyStore.Load());
+        _controller = new ActionController(new WindowsSystemActions(), msg => _journal.Write(msg));
+
+        _journal.LineWritten += line => Dispatcher.BeginInvoke(() => AppendLog(line));
+        _ble.Advertisement += OnAdvertisement;
+        _ble.StatusChanged += OnScannerStatus;
+
+        FillThresholdBoxes(_settings);
+        RefreshApkQr();
+        RefreshKeyStatus();
+        AutoStartCheck.IsChecked = AutoStart.IsEnabled();
+        UpdateButton.IsEnabled = UpdateConfig.Enabled;
+        UpdateButton.ToolTip = UpdateConfig.Enabled
+            ? "Interroge la dernière release GitHub (une seule requête)."
+            : "Désactivé : UpdateConfig.GITHUB_OWNER / GITHUB_REPO sont vides.";
+        VersionText.Text = $"ProximitePC {UpdateChecker.CurrentVersion} · mises à jour : " +
+                           (UpdateConfig.Enabled ? $"{UpdateConfig.GITHUB_OWNER}/{UpdateConfig.GITHUB_REPO}" : "désactivées (source non configurée)");
+        UpdateModeBadge();
+
+        if (args.Contains("--demo"))
+        {
+            DemoCheck.IsChecked = true;
+            SetDemo(true);
+        }
+
+        _journal.Write($"ProximitePC {UpdateChecker.CurrentVersion} démarré - MODE SIMULATION (aucune action réelle) - clé d'appairage : " +
+                       (_verifier.HasKey ? "présente" : "absente"));
+
+        _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(250) };
+        _timer.Tick += (_, _) => Tick();
+        Loaded += (_, _) =>
+        {
+            _timer.Start();
+            _ble.Start();
+            if (_capturePath is not null) ScheduleCapture();
+        };
+        Closing += OnClosing;
+    }
+
+    // ------------------------------------------------------------------ BLE
+
+    private void OnAdvertisement(BleAdvertisement a)
+    {
+        _devices[a.Address] = a.T;
+        if (a.Pxk is null || _demo) return;
+        var v = _verifier;
+        if (!v.HasKey) return;
+
+        var status = v.Verify(a.Pxk);
+        if (status == PxkStatus.Ok)
+        {
+            lock (_authLock) _lastAuthT = a.T;
+            AcceptSample(a.T, a.Rssi);
+        }
+        else if (status is PxkStatus.HorsFenetre or PxkStatus.Rejeu or PxkStatus.HmacInvalide)
+        {
+            // limite le bruit du journal : au plus une ligne toutes les 30 s
+            double now = a.T;
+            if (now - _lastRejectLogT >= 30)
+            {
+                _lastRejectLogT = now;
+                _journal.Write($"annonce PXK1 rejetée : {v.LastRejectReason} (total rejets : {v.Rejects})");
+            }
+        }
+    }
+
+    private void AcceptSample(double t, double rssi)
+    {
+        _engine.AddSample(t, rssi);
+        var feed = _calFeed;
+        if (feed is not null) Dispatcher.BeginInvoke(() => feed.Push(rssi));
+    }
+
+    private void OnScannerStatus(bool ok, string message)
+    {
+        bool changed = ok != _scannerOk || message != _scannerMsg;
+        _scannerOk = ok;
+        _scannerMsg = message;
+        if (changed) _journal.Write("scanner BLE : " + message);
+    }
+
+    // ------------------------------------------------------------------ boucle
+
+    private void Tick()
+    {
+        double now = MonoClock.Now;
+
+        if (_demo && now - _lastDemoSample >= 0.25)
+        {
+            _lastDemoSample = now;
+            AcceptSample(now, _sim.Next(now - _demoStart));
+            lock (_authLock) _lastAuthT = now;
+        }
+
+        var snap = _engine.Evaluate(now);
+        _lastSnap = snap;
+        _controller.Process(snap, scannerError: !_demo && !_scannerOk);
+
+        foreach (var kv in _devices)
+            if (now - kv.Value > 30) _devices.TryRemove(kv.Key, out _);
+
+        UpdateUi(snap, now);
+        DrawGraph(snap, now);
+    }
+
+    private void UpdateUi(EngineSnapshot s, double now)
+    {
+        double? authAge;
+        lock (_authLock) authAge = _lastAuthT is null ? null : now - _lastAuthT.Value;
+        bool authenticated = authAge is not null && authAge.Value <= _settings.PerduApresSec;
+
+        (string text, Brush brush) = s.Etat switch
+        {
+            ProximityState.Proche => ("PROCHE", GreenBrush),
+            ProximityState.Hesitant => ("HÉSITANT", AmberBrush),
+            ProximityState.Loin => ("LOIN", RedBrush),
+            ProximityState.Perdu => ("PERDU", VioletBrush),
+            _ => ("RECHERCHE", GrayBrush),
+        };
+        StateText.Text = text;
+        StateText.Foreground = brush;
+        StateDot.Fill = brush;
+
+        string detail;
+        if (!_verifier.HasKey && !_demo)
+            detail = "Aucune clé d'appairage : appairez le téléphone (bouton « Afficher le QR d'appairage »).";
+        else if (s.Haut is null)
+            detail = s.Etat == ProximityState.Perdu
+                ? $"Aucune annonce authentifiée depuis plus de {_settings.PerduApresSec:0} s."
+                : "En attente d'une annonce authentifiée du téléphone…";
+        else
+            detail = $"p75 {s.Haut:0.0} dBm  ·  p30 {s.Bas:0.0} dBm  ·  {s.AnnoncesFenetre} mesures sur {_settings.FenetreSec:0} s";
+        if (_controller.LastBlockReason is { } why) detail += "  ·  LOIN sans action : " + why;
+        DetailText.Text = detail;
+
+        ScannerText.Text = _demo ? "signal de démonstration (Bluetooth ignoré)"
+            : _scannerOk ? "scanner BLE : " + _scannerMsg : "scanner BLE en erreur : " + _scannerMsg;
+        ScannerText.Foreground = _demo || _scannerOk ? GrayBrush : RedBrush;
+
+        var inv = CultureInfo.InvariantCulture;
+        StRate.Text = s.AnnoncesParSec.ToString("0.0", inv);
+        StLast.Text = s.Dernier is null ? "–" : $"{s.Dernier:0} dBm";
+        StMinMax.Text = s.Min is null ? "–" : $"{s.Min:0} / {s.Max:0}";
+        StMean.Text = s.Moyenne is null ? "–" : $"{s.Moyenne:0.0} ± {s.EcartType ?? 0:0.0}";
+        StSlope.Text = s.Pente is null ? "–" : $"{s.Pente:+0.0;-0.0;0.0} dB/s";
+        StConfirm.Text = s.SousLoin ? $"{s.ConfirmEcoule:0.0} / {s.ConfirmRequis:0} s" + (s.TendanceDescendante ? " ↓" : "") : "–";
+        StAuth.Text = authenticated ? "oui" : "non";
+        StAuth.Foreground = authenticated ? GreenBrush : RedBrush;
+        StSource.Text = _demo ? "démo (simulé)" : authenticated ? "BLE chiffré PXK1" : "–";
+        StSilence.Text = s.SilenceSec is null ? "–" : $"{s.SilenceSec:0.0} s";
+        StRejects.Text = _verifier.Rejects.ToString();
+        StDevices.Text = _devices.Count(kv => now - kv.Value <= 10).ToString();
+        StTotal.Text = s.Total.ToString();
+    }
+
+    private void DrawGraph(EngineSnapshot s, double now)
+    {
+        string? msg = null;
+        if (s.Echantillons == 0)
+        {
+            msg = !_demo && !_verifier.HasKey ? "Aucune clé d'appairage - appairez le téléphone (panneau de droite)."
+                : !_demo && !_scannerOk ? "Scanner Bluetooth en erreur : " + _scannerMsg
+                : "En attente d'annonces authentifiées du téléphone…";
+        }
+        GraphRenderer.Draw(GraphCanvas, new GraphData(
+            now, _graphSpan, _engine.GetSeries(now, _graphSpan + 1), _engine.GetHistory(now, _graphSpan + 1), _settings, msg));
+    }
+
+    private void GraphCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+    }
+
+    private void SpanButton_Click(object sender, RoutedEventArgs e)
+    {
+        _graphSpan = _graphSpan switch { 30 => 60, 60 => 120, _ => 30 };
+        SpanButton.Content = $"Fenêtre : {_graphSpan:0} s";
+        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
+    }
+
+    private void AppendLog(string line)
+    {
+        _logLines.Add(line);
+        while (_logLines.Count > 5) _logLines.RemoveAt(0);
+        LogText.Text = string.Join(Environment.NewLine, _logLines);
+    }
+
+    // ------------------------------------------------------------------ mode reel / demo
+
+    private void RealModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (RealModeToggle.IsChecked == true)
+        {
+            if (_demo)
+            {
+                MessageBox.Show(this, "Le mode réel est interdit avec le signal de démonstration.", "ProximitePC",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                RealModeToggle.IsChecked = false;
+                return;
+            }
+            if (!_verifier.HasKey)
+            {
+                MessageBox.Show(this, "Appairez d'abord le téléphone : sans clé, aucun signal authentifié n'est possible.",
+                    "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+                RealModeToggle.IsChecked = false;
+                return;
+            }
+            var r = MessageBox.Show(this,
+                "Activer le MODE RÉEL ?\n\n" +
+                "• Quand le téléphone est LOIN (confirmé) : la session Windows est VERROUILLÉE et l'écran éteint.\n" +
+                "• Au retour (PROCHE) : écran rallumé, veille bloquée. Le déverrouillage reste Windows Hello.\n" +
+                "• Aucun verrouillage tant que le téléphone n'a pas été vu PROCHE, s'il est PERDU, ou si le scanner est en erreur.\n\n" +
+                "Le mode réel n'est jamais conservé : au prochain lancement, simulation.",
+                "Confirmer le mode réel", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (r != MessageBoxResult.Yes)
+            {
+                RealModeToggle.IsChecked = false;
+                return;
+            }
+            _controller.SetRealMode(true);
+        }
+        else
+        {
+            _controller.SetRealMode(false);
+        }
+        UpdateModeBadge();
+    }
+
+    private void UpdateModeBadge()
+    {
+        bool real = _controller.RealMode;
+        ModeBadgeText.Text = real ? "MODE RÉEL" : "SIMULATION";
+        ModeBadgeText.Foreground = real ? RedBrush : GreenBrush;
+        ModeBadge.Background = new SolidColorBrush(real ? Color.FromRgb(0x4A, 0x1F, 0x1F) : Color.FromRgb(0x1F, 0x3A, 0x2B));
+        RealModeToggle.IsChecked = real;
+    }
+
+    private void DemoCheck_Click(object sender, RoutedEventArgs e) => SetDemo(DemoCheck.IsChecked == true);
+
+    private void SetDemo(bool on)
+    {
+        if (on == _demo) return;
+        if (on && _controller.RealMode)
+        {
+            _controller.SetRealMode(false);
+            UpdateModeBadge();
+        }
+        _demo = on;
+        RealModeToggle.IsEnabled = !on;
+        _engine.Reset();
+        _controller = RecreateController();
+        _demoStart = MonoClock.Now;
+        _journal.Write(on ? "signal de démonstration ACTIVÉ (aucune annonce Bluetooth prise en compte)" : "signal de démonstration désactivé");
+    }
+
+    private ActionController RecreateController()
+    {
+        _controller.Shutdown();
+        var c = new ActionController(new WindowsSystemActions(), msg => _journal.Write(msg));
+        return c;
+    }
+
+    // ------------------------------------------------------------------ seuils
+
+    private void FillThresholdBoxes(ProximitySettings s)
+    {
+        string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+        TbEntree.Text = F(s.EntreeProche);
+        TbSortie.Text = F(s.SortieProche);
+        TbLoin.Text = F(s.Loin);
+        TbConfirmLoin.Text = F(s.ConfirmLoinSec);
+        TbConfirmTend.Text = F(s.ConfirmTendanceSec);
+        TbFenetre.Text = F(s.FenetreSec);
+        TbPerdu.Text = F(s.PerduApresSec);
+        TbPente.Text = F(s.PenteTendance);
+    }
+
+    private static bool TryNum(string text, out double value) =>
+        double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+    private void ApplyThresholds_Click(object sender, RoutedEventArgs e)
+    {
+        var c = _settings.Clone();
+        var fields = new (string Name, string Text, Action<double> Set)[]
+        {
+            ("Entrée PROCHE", TbEntree.Text, v => c.EntreeProche = v),
+            ("Sortie PROCHE", TbSortie.Text, v => c.SortieProche = v),
+            ("LOIN", TbLoin.Text, v => c.Loin = v),
+            ("Confirmation LOIN", TbConfirmLoin.Text, v => c.ConfirmLoinSec = v),
+            ("Confirmation tendance", TbConfirmTend.Text, v => c.ConfirmTendanceSec = v),
+            ("Fenêtre", TbFenetre.Text, v => c.FenetreSec = v),
+            ("PERDU après", TbPerdu.Text, v => c.PerduApresSec = v),
+            ("Pente de tendance", TbPente.Text, v => c.PenteTendance = v),
+        };
+        foreach (var f in fields)
+        {
+            if (!TryNum(f.Text, out var v))
+            {
+                ShowThresholdMsg($"{f.Name} : nombre invalide.");
+                return;
+            }
+            f.Set(v);
+        }
+        var err = c.Validate();
+        if (err is not null)
+        {
+            ShowThresholdMsg(err);
+            return;
+        }
+        SetSettings(c, "seuils appliqués");
+        ShowThresholdMsg(null);
+    }
+
+    private void ResetThresholds_Click(object sender, RoutedEventArgs e)
+    {
+        var d = new ProximitySettings { ApkUrl = _settings.ApkUrl };
+        SetSettings(d, "seuils remis par défaut");
+        ShowThresholdMsg(null);
+    }
+
+    private void SetSettings(ProximitySettings s, string logText)
+    {
+        _settings = s;
+        _engine.UpdateSettings(s);
+        FillThresholdBoxes(s);
+        try { SettingsStore.Save(s); }
+        catch (Exception ex) { _journal.Write("échec d'enregistrement des réglages : " + ex.GetType().Name); }
+        _journal.Write($"{logText} : entrée {s.EntreeProche:0.##}, sortie {s.SortieProche:0.##}, loin {s.Loin:0.##} dBm, " +
+                       $"confirm {s.ConfirmLoinSec:0.##}/{s.ConfirmTendanceSec:0.##} s, fenêtre {s.FenetreSec:0.##} s, perdu {s.PerduApresSec:0.##} s, pente {s.PenteTendance:0.##} dB/s");
+    }
+
+    private void ShowThresholdMsg(string? msg)
+    {
+        ThresholdMsg.Text = msg ?? "";
+        ThresholdMsg.Visibility = msg is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // ------------------------------------------------------------------ calibrage
+
+    private void Calibrate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_demo)
+        {
+            MessageBox.Show(this, "Désactivez le signal de démonstration : le calibrage exige le vrai signal du téléphone.",
+                "Calibrage", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (!_verifier.HasKey)
+        {
+            MessageBox.Show(this, "Appairez d'abord le téléphone : le calibrage utilise uniquement le signal authentifié.",
+                "Calibrage", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        _controller.Suspended = true; // aucune action pendant l'assistant (2 m = LOIN)
+        var feed = new SampleFeed();
+        _calFeed = feed;
+        _journal.Write("assistant de calibrage ouvert (actions suspendues)");
+        var win = new CalibrationWindow(_settings.Clone(), feed) { Owner = this };
+        bool? ok = win.ShowDialog();
+        _calFeed = null;
+        _controller.Suspended = false;
+
+        if (ok == true && win.Result is { } result)
+        {
+            var s = result.Proposed;
+            s.ApkUrl = _settings.ApkUrl;
+            SetSettings(s, "calibrage appliqué");
+        }
+        else
+        {
+            _journal.Write("assistant de calibrage fermé sans application");
+        }
+    }
+
+    // ------------------------------------------------------------------ appairage / APK
+
+    private void RefreshKeyStatus()
+    {
+        KeyStatus.Text = _verifier.HasKey
+            ? "Clé d'appairage : présente (chiffrée DPAPI)"
+            : "Clé d'appairage : ABSENTE - appairez le téléphone";
+        KeyStatus.Foreground = _verifier.HasKey ? GreenBrush : AmberBrush;
+    }
+
+    private void Pair_Click(object sender, RoutedEventArgs e)
+    {
+        if (DpapiKeyStore.Exists())
+        {
+            var r = MessageBox.Show(this,
+                "Une clé d'appairage existe déjà.\n\nEn générer une nouvelle REMPLACE l'ancienne : le téléphone actuellement appairé " +
+                "ne sera plus reconnu tant que vous n'aurez pas scanné le nouveau QR.\n\nContinuer ?",
+                "Remplacer la clé d'appairage", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (r != MessageBoxResult.Yes) return;
+        }
+
+        byte[] key = DpapiKeyStore.GenerateKey();
+        try
+        {
+            DpapiKeyStore.Save(key);
+        }
+        catch (Exception ex)
+        {
+            Array.Clear(key);
+            MessageBox.Show(this, "Impossible d'enregistrer la clé : " + ex.Message, "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        _verifier = new PxkVerifier(key);
+        _engine.Reset();
+        lock (_authLock) _lastAuthT = null;
+        RefreshKeyStatus();
+        _journal.Write("nouvelle clé d'appairage générée et enregistrée (DPAPI) ; QR affiché");
+
+        var win = new PairingWindow(key, () =>
+        {
+            lock (_authLock) return _lastAuthT is not null && MonoClock.Now - _lastAuthT.Value <= 8;
+        }) { Owner = this };
+        win.ShowDialog();
+        Array.Clear(key);
+        _journal.Write("fenêtre d'appairage fermée (QR masqué)");
+    }
+
+    private void RefreshApkQr()
+    {
+        ApkUrlBox.Text = _settings.ApkUrl;
+        try { ApkQr.Source = QrImage.Create(_settings.ApkUrl, 6, 2); }
+        catch { ApkQr.Source = null; }
+    }
+
+    private void ApkUrl_Click(object sender, RoutedEventArgs e)
+    {
+        var url = ApkUrlBox.Text.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            MessageBox.Show(this, "URL invalide (http:// ou https:// attendu).", "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var s = _settings.Clone();
+        s.ApkUrl = url;
+        _settings = s;
+        try { SettingsStore.Save(s); } catch { /* non bloquant */ }
+        RefreshApkQr();
+        _journal.Write("URL de téléchargement de l'APK mise à jour");
+    }
+
+    private void ApkUrlDefault_Click(object sender, RoutedEventArgs e)
+    {
+        ApkUrlBox.Text = ProximitySettings.DefaultApkUrl;
+        ApkUrl_Click(sender, e);
+    }
+
+    // ------------------------------------------------------------------ application
+
+    private void AutoStart_Click(object sender, RoutedEventArgs e)
+    {
+        bool want = AutoStartCheck.IsChecked == true;
+        try
+        {
+            AutoStart.Set(want);
+            _journal.Write(want ? "démarrage automatique activé (HKCU\\Run)" : "démarrage automatique désactivé");
+        }
+        catch (Exception ex)
+        {
+            AutoStartCheck.IsChecked = AutoStart.IsEnabled();
+            MessageBox.Show(this, "Impossible de modifier le démarrage automatique : " + ex.Message, "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (!UpdateConfig.Enabled)
+        {
+            MessageBox.Show(this, "Source de mise à jour non configurée (UpdateConfig.GITHUB_OWNER / GITHUB_REPO vides).",
+                "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        UpdateButton.IsEnabled = false;
+        try
+        {
+            var info = await UpdateChecker.CheckAsync();
+            if (!info.Available)
+            {
+                MessageBox.Show(this, $"Vous avez la dernière version ({info.CurrentVersion}).", "Mises à jour",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                var r = MessageBox.Show(this,
+                    $"Version {info.LatestVersion} disponible (actuelle : {info.CurrentVersion}).\n\nOuvrir la page de téléchargement ? Rien ne sera installé automatiquement.",
+                    "Mise à jour disponible", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                var url = info.DownloadUrl ?? info.ReleaseUrl;
+                if (r == MessageBoxResult.Yes && url is not null)
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Vérification impossible : " + ex.Message, "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            UpdateButton.IsEnabled = UpdateConfig.Enabled;
+        }
+    }
+
+    private void OpenLog_Click(object sender, RoutedEventArgs e)
+    {
+        var path = _journal.FilePath;
+        if (!File.Exists(path))
+        {
+            MessageBox.Show(this, "Pas encore de journal.", "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        Process.Start(new ProcessStartInfo("notepad.exe", "\"" + path + "\"") { UseShellExecute = true });
+    }
+
+    // ------------------------------------------------------------------ capture (verification visuelle)
+
+    private void ScheduleCapture()
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_captureDelaySec) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            try
+            {
+                var root = (FrameworkElement)Content;
+                int w = (int)Math.Ceiling(root.ActualWidth), h = (int)Math.Ceiling(root.ActualHeight);
+                var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                var dv = new DrawingVisual();
+                using (var dc = dv.RenderOpen())
+                {
+                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x12, 0x15, 0x1C)), null, new Rect(0, 0, w, h));
+                    dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, w, h));
+                }
+                rtb.Render(dv);
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(rtb));
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_capturePath!))!);
+                using var fs = File.Create(_capturePath!);
+                enc.Save(fs);
+                _journal.Write("capture d'écran enregistrée : " + Path.GetFileName(_capturePath));
+            }
+            catch (Exception ex)
+            {
+                _journal.Write("capture échouée : " + ex.GetType().Name);
+            }
+            if (_quitAfterCapture) Close();
+        };
+        t.Start();
+    }
+
+    // ------------------------------------------------------------------ fermeture
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        _timer.Stop();
+        _ble.Dispose();
+        _controller.Shutdown();
+        _journal.Write("ProximitePC arrêté");
+    }
+}

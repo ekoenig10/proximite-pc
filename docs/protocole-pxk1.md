@@ -1,0 +1,26 @@
+# Protocole PXK1
+
+## Annonce BLE
+
+- Mode legacy, non connectable, manufacturer data company ID `0xFFFF`
+- 19 octets : `version(1)=0x01 | keyId(4) | compteur(4 BE) | HMAC(10)`
+- `keyId` = SHA-256(clé)[:4] (non secret)
+- `compteur` = floor(unix_time / 30)
+- `HMAC` = HMAC-SHA256(clé, `"PXK1" || compteur`)[:10]
+
+## Vérification PC
+
+- Fenêtres de compteur acceptées : −1 / 0 / +1
+- Anti-rejeu : compteur ≥ dernier compteur accepté
+- Comparaison HMAC en temps constant (`CryptographicOperations.FixedTimeEquals` / `hmac.compare_digest`)
+
+## Repli
+
+iBeacon Home Assistant (UUID `479445d9-c118-4622-a8e7-fe02951000a8`, major 100, minor 40004) : affichage / secours uniquement. Les actions de verrouillage exigent un signal PXK1 authentifié.
+
+## Appairage
+
+- Clé 32 octets aléatoires
+- QR : `PXK1:<base64url sans padding>`
+- PC : DPAPI CurrentUser, entropie `PXK1-ble-proximite-FICE26V`, fichier `%APPDATA%\ble-proximite\cle-telephone.dpapi`
+- Téléphone : Android Keystore (non exportable)

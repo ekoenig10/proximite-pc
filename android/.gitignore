@@ -1,0 +1,8 @@
+toolchain/
+keystore/
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.log

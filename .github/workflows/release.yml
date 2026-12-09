@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Decode keystore
+        working-directory: android
+        run: |
+          mkdir -p keystore
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > keystore/proxkey-release.jks
+          printf '%s' "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" > keystore/keystore.pass
+          chmod 600 keystore/*
+      - name: Build release APK
+        working-directory: android
+        env:
+          PXK_KEYSTORE: ${{ github.workspace }}/android/keystore/proxkey-release.jks
+          PXK_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew || true
+          if [ -f ./build.sh ]; then
+            # build.sh attend toolchain locale ; en CI on utilise le wrapper si présent
+            true
+          fi
+          # Fallback Gradle wrapper / system
+          if [ -f ./gradlew ]; then
+            ./gradlew --no-daemon assembleRelease
+          else
+            gradle --no-daemon assembleRelease
+          fi
+          mkdir -p sortie
+          cp app/build/outputs/apk/release/app-release.apk sortie/ProximitePC.apk
+          sha256sum sortie/ProximitePC.apk | awk '{print $1}' > sortie/ProximitePC.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: |
+            android/sortie/ProximitePC.apk
+            android/sortie/ProximitePC.apk.sha256
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Test + publish
+        working-directory: windows
+        shell: pwsh
+        run: |
+          if (Test-Path .\publier.ps1) {
+            .\publier.ps1
+          } else {
+            dotnet test .\ProximitePC.Tests\ProximitePC.Tests.csproj -c Release
+            dotnet publish .\ProximitePC\ProximitePC.csproj -c Release -r win-x64 --self-contained true `
+              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o .\publish
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: windows/publish/ProximitePC.exe
+
+  release:
+    needs: [apk, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: version.json + rename
+        run: |
+          SHA=$(cat apk/ProximitePC.apk.sha256)
+          mv apk/ProximitePC.apk ProximitePC.apk
+          mv exe/ProximitePC.exe ProximitePC.exe
+          cat > version.json <<EOF
+          {"versionCode":2,"versionName":"${GITHUB_REF_NAME#v}","apkUrl":"https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/ProximitePC.apk","sha256":"${SHA}","notes":"Release ${GITHUB_REF_NAME}"}
+          EOF
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ProximitePC.apk
+            ProximitePC.exe
+            version.json

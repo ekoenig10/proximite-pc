@@ -1,0 +1,295 @@
+package fr.koenig.proxkey
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class MainActivity : Activity() {
+
+    private lateinit var tEtat: TextView
+    private lateinit var tDetail: TextView
+    private lateinit var swOn: Switch
+    private lateinit var bIntervalle: Button
+    private lateinit var bTx: Button
+    private lateinit var bBatterie: Button
+    private val h = Handler(Looper.getMainLooper())
+    private val rafraichir = object : Runnable {
+        override fun run() { maj(); h.postDelayed(this, 1000) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // pas de capture d'ecran ni d'apercu dans les applis recentes (l'ecran d'appairage manipule la cle)
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+        tEtat = TextView(this).apply { textSize = 24f; setTypeface(typeface, Typeface.BOLD) }
+        tDetail = TextView(this).apply { textSize = 15f; setPadding(0, pad / 2, 0, pad) }
+        swOn = Switch(this).apply { text = "Émission du signal"; textSize = 18f }
+        bIntervalle = Button(this)
+        bTx = Button(this)
+        val bScan = Button(this).apply { text = "Appairer : scanner le QR code du PC" }
+        val bManuel = Button(this).apply { text = "Appairer : saisir la clé à la main" }
+        bBatterie = Button(this).apply { text = "Autoriser en arrière-plan (batterie)" }
+        val bOublier = Button(this).apply { text = "Oublier la clé" }
+        val bMaj = Button(this).apply { text = "Vérifier les mises à jour" }
+        val bSource = Button(this).apply { text = "Source des mises à jour (URL version.json)" }
+        val info = TextView(this).apply {
+            textSize = 13f; setPadding(0, pad, 0, 0)
+            text = "Internet : uniquement pour les mises à jour, à la demande (aucune télémétrie). " +
+                "La clé est rangée dans le coffre Android (Keystore) et n'est jamais affichée."
+        }
+        listOf(tEtat, tDetail, swOn, bIntervalle, bTx, bScan, bManuel, bBatterie, bOublier, bMaj, bSource, info).forEach { col.addView(it) }
+        setContentView(ScrollView(this).apply { addView(col) })
+
+        swOn.setOnCheckedChangeListener { _, on ->
+            if (on == BeaconService.isEnabled(this)) return@setOnCheckedChangeListener
+            if (on && !KeyVault.hasKey(this)) {
+                Toast.makeText(this, "Appairer d'abord avec le PC", Toast.LENGTH_LONG).show()
+                swOn.isChecked = false; return@setOnCheckedChangeListener
+            }
+            if (on && !permissionsOk()) { demanderPermissions(); swOn.isChecked = false; return@setOnCheckedChangeListener }
+            BeaconService.setEnabled(this, on)
+            if (on) BeaconService.start(this) else BeaconService.stop(this)
+        }
+        bIntervalle.setOnClickListener {
+            val valeurs = BeaconService.INTERVALLES_MS
+            val libelles = arrayOf("100 ms (réactif, plus de batterie)", "250 ms (défaut)", "1 s (économie)")
+            AlertDialog.Builder(this).setTitle("Intervalle d'émission")
+                .setSingleChoiceItems(libelles, valeurs.indexOf(BeaconService.intervalleMs(this))) { d, i ->
+                    BeaconService.setIntervalleMs(this, valeurs[i]); d.dismiss(); redemarrerEmission(); maj()
+                }.setNegativeButton("Annuler", null).show()
+        }
+        bTx.setOnClickListener {
+            val libelles = arrayOf("LOW (économie)", "MEDIUM", "HIGH (défaut, meilleure portée)")
+            AlertDialog.Builder(this).setTitle("Puissance d'émission (TX)")
+                .setSingleChoiceItems(libelles, BeaconService.txNiveau(this)) { d, i ->
+                    BeaconService.setTxNiveau(this, i); d.dismiss(); redemarrerEmission(); maj()
+                }.setNegativeButton("Annuler", null).show()
+        }
+        bMaj.setOnClickListener { verifierMisesAJour() }
+        bSource.setOnClickListener { saisirSourceMaj() }
+        bScan.setOnClickListener { scannerQr() }
+        bManuel.setOnClickListener {
+            val e = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                hint = "64 caractères hexadécimaux ou PXK1:…"
+            }
+            AlertDialog.Builder(this).setTitle("Clé d'appairage").setView(e)
+                .setPositiveButton("Enregistrer") { _, _ -> appairer(e.text.toString()); e.setText("") }
+                .setNegativeButton("Annuler", null).show()
+        }
+        bBatterie.setOnClickListener { demanderExclusionBatterie() }
+        bOublier.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Oublier la clé ?")
+                .setMessage("Le PC ne reconnaîtra plus ce téléphone jusqu'à un nouvel appairage.")
+                .setPositiveButton("Oublier") { _, _ ->
+                    BeaconService.setEnabled(this, false); BeaconService.stop(this); KeyVault.clear(this); maj()
+                }.setNegativeButton("Annuler", null).show()
+        }
+        demanderPermissions()
+    }
+
+    override fun onResume() { super.onResume(); h.post(rafraichir) }
+    override fun onPause() { h.removeCallbacks(rafraichir); super.onPause() }
+
+    private fun scannerQr() {
+        val indisponible = {
+            Toast.makeText(this, "Scanner QR indisponible : utilisez la saisie manuelle", Toast.LENGTH_LONG).show()
+        }
+        try {
+            val options = GmsBarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build()
+            val scanner = GmsBarcodeScanning.getClient(this, options)
+            try {
+                scanner.startScan()
+                    .addOnSuccessListener { barcode ->
+                        try { barcode.rawValue?.let { appairer(it) } } catch (e: Exception) { indisponible() }
+                    }
+                    .addOnCanceledListener { /* noop */ }
+                    .addOnFailureListener { _ ->
+                        indisponible()
+                        demanderModuleScanner(scanner)
+                    }
+            } catch (e: Exception) {
+                indisponible()
+            }
+        } catch (e: Exception) {
+            indisponible()
+        }
+    }
+
+    /** Si le module Google Code Scanner manque, demande son telechargement a Play Services (sans bloquer ni planter). */
+    private fun demanderModuleScanner(scanner: com.google.mlkit.vision.codescanner.GmsBarcodeScanner) {
+        try {
+            val client = ModuleInstall.getClient(this)
+            client.installModules(ModuleInstallRequest.newBuilder().addApi(scanner).build())
+                .addOnFailureListener { /* noop */ }
+        } catch (_: Exception) {}
+    }
+
+    private fun redemarrerEmission() {
+        if (BeaconService.isEnabled(this)) { BeaconService.stop(this); h.postDelayed({ BeaconService.start(this) }, 500) }
+    }
+
+    private fun verifierMisesAJour() {
+        if (UpdateConfig.urlEffective(this) == null) {
+            Toast.makeText(this, "Source de mise à jour non configurée", Toast.LENGTH_LONG).show(); return
+        }
+        Toast.makeText(this, "Vérification en cours…", Toast.LENGTH_SHORT).show()
+        UpdateChecker.verifier(this) { r ->
+            if (isFinishing || isDestroyed) return@verifier
+            when (r) {
+                is UpdateResult.SourceNonConfiguree ->
+                    Toast.makeText(this, "Source de mise à jour non configurée", Toast.LENGTH_LONG).show()
+                is UpdateResult.AJour ->
+                    Toast.makeText(this, "Déjà à jour (version ${BuildConfig.VERSION_NAME})", Toast.LENGTH_LONG).show()
+                is UpdateResult.Erreur ->
+                    Toast.makeText(this, "Vérification impossible : ${r.message}", Toast.LENGTH_LONG).show()
+                is UpdateResult.Disponible -> proposerInstallation(r.info)
+            }
+        }
+    }
+
+    private fun proposerInstallation(info: UpdateInfo) {
+        AlertDialog.Builder(this).setTitle("Version ${info.versionName} disponible")
+            .setMessage(
+                buildString {
+                    append("Version installée : ${BuildConfig.VERSION_NAME}\n")
+                    if (info.notes.isNotBlank()) append("\n${info.notes}\n")
+                    append("\nTélécharger et installer ? (SHA-256 vérifié avant installation)")
+                }
+            )
+            .setPositiveButton("Installer") { _, _ -> installerMiseAJour(info) }
+            .setNegativeButton("Plus tard", null).show()
+    }
+
+    private fun installerMiseAJour(info: UpdateInfo) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Autorisez d'abord l'installation depuis cette appli, puis relancez la mise à jour", Toast.LENGTH_LONG).show()
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {}
+            return
+        }
+        Toast.makeText(this, "Téléchargement en cours…", Toast.LENGTH_SHORT).show()
+        UpdateChecker.installer(this, info) { erreur ->
+            if (erreur != null) Toast.makeText(this, "Mise à jour impossible : $erreur", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun saisirSourceMaj() {
+        val e = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(UpdateConfig.urlPersonnalisee(this@MainActivity))
+            hint = UpdateConfig.urlParDefaut() ?: "https://…/version.json"
+        }
+        AlertDialog.Builder(this).setTitle("Source des mises à jour")
+            .setMessage(
+                if (UpdateConfig.urlParDefaut() == null) "Source par défaut non configurée. Saisir l'URL https de version.json."
+                else "Laisser vide pour utiliser la source par défaut."
+            )
+            .setView(e)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val v = e.text.toString().trim()
+                if (v.isNotEmpty() && !v.startsWith("https://")) {
+                    Toast.makeText(this, "URL https requise", Toast.LENGTH_LONG).show()
+                } else {
+                    UpdateConfig.setUrlPersonnalisee(this, v)
+                    Toast.makeText(this, "Source enregistrée", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    private fun appairer(texte: String) {
+        val raw = KeyVault.parsePairing(texte)
+        if (raw == null) { Toast.makeText(this, "QR code ou clé non reconnus", Toast.LENGTH_LONG).show(); return }
+        BeaconService.stop(this)
+        KeyVault.store(this, raw) // efface le tableau apres import
+        Toast.makeText(this, "Appairé (clé ${KeyVault.keyIdHex(this)})", Toast.LENGTH_LONG).show()
+        if (permissionsOk()) { BeaconService.setEnabled(this, true); BeaconService.start(this) } else demanderPermissions()
+        maj()
+    }
+
+    private fun permissionsOk(): Boolean =
+        checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+
+    private fun demanderPermissions() {
+        val manquantes = listOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.POST_NOTIFICATIONS)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (manquantes.isNotEmpty()) requestPermissions(manquantes.toTypedArray(), 10)
+    }
+
+    private fun exclusionBatterie(): Boolean =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun demanderExclusionBatterie() {
+        if (exclusionBatterie()) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); return
+        }
+        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+
+    private fun maj() {
+        val cle = KeyVault.hasKey(this)
+        val actif = BeaconService.instance != null
+        val bat = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val niveau = bat?.let {
+            val l = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1); val s = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (l >= 0) l * 100 / s else -1
+        } ?: -1
+        tEtat.text = when {
+            !cle -> "Non appairé"
+            actif -> "Signal émis"
+            else -> "Émission arrêtée"
+        }
+        val fmt = SimpleDateFormat("HH:mm:ss", Locale.FRANCE)
+        val maj = if (BeaconService.derniereMaj > 0) fmt.format(Date(BeaconService.derniereMaj)) else "—"
+        tDetail.text = buildString {
+            append("État : ${BeaconService.etat}\n")
+            append("Clé : ${if (cle) "identifiant ${KeyVault.keyIdHex(this@MainActivity)}" else "aucune"}\n")
+            append("Dernier code émis : $maj  (fenêtre ${BeaconService.compteurEmis})\n")
+            append("Mises à jour depuis le démarrage : ${BeaconService.majCount}\n")
+            append("Batterie : ${if (niveau >= 0) "$niveau %" else "?"}\n")
+            append("Exclusion optimisation batterie : ${if (exclusionBatterie()) "oui" else "NON (à autoriser)"}\n")
+            append("Bluetooth (permission émission) : ${if (permissionsOk()) "accordée" else "à accorder"}")
+        }
+        if (swOn.isChecked != BeaconService.isEnabled(this)) swOn.isChecked = BeaconService.isEnabled(this)
+        bIntervalle.text = "Intervalle d'émission : ${BeaconService.libelleIntervalle(BeaconService.intervalleMs(this))}"
+        bTx.text = "Puissance TX : ${BeaconService.libelleTx(BeaconService.txNiveau(this))}"
+        bBatterie.text = if (exclusionBatterie()) "Arrière-plan autorisé (réglages)" else "Autoriser en arrière-plan (batterie)"
+    }
+}

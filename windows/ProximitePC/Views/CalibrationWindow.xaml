@@ -1,0 +1,60 @@
+<Window x:Class="ProximitePC.Views.CalibrationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Calibrage" Width="700" Height="620" MinHeight="560"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="22">
+        <!-- Assistant -->
+        <StackPanel x:Name="WizardPanel">
+            <TextBlock x:Name="StepCounter" Text="Étape 1 / 4" Style="{StaticResource Dim}"/>
+            <TextBlock x:Name="StepTitle" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,8"/>
+            <TextBlock x:Name="StepHelp" Style="{StaticResource Dim}" FontSize="14"/>
+
+            <Border Style="{StaticResource Card}" Margin="0,18,0,0">
+                <StackPanel>
+                    <TextBlock x:Name="PhaseText" FontSize="16" FontWeight="SemiBold" Text="Prêt."/>
+                    <ProgressBar x:Name="Progress" Minimum="0" Maximum="1" Value="0" Margin="0,10,0,10"/>
+                    <Grid>
+                        <TextBlock x:Name="SampleCount" Style="{StaticResource Dim}" Text="0 mesure"/>
+                        <TextBlock x:Name="LiveRssi" HorizontalAlignment="Right" FontFamily="Consolas" FontSize="16" Text="– dBm"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,12,0,0" Padding="10">
+                <Canvas x:Name="LiveCanvas" Height="90" ClipToBounds="True" Background="{StaticResource GraphBgBrush}"/>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                <Button x:Name="StartButton" Content="Démarrer l'étape (5 s de préparation puis 20 s)" Style="{StaticResource PrimaryButton}" Click="Start_Click"/>
+                <Button x:Name="CancelWizard" Content="Annuler" Margin="8,0,0,0" Click="Cancel_Click"/>
+            </StackPanel>
+            <TextBlock Style="{StaticResource Dim}" Margin="0,14,0,0"
+                       Text="Pendant le calibrage, aucune action de verrouillage n'est exécutée. Seul le signal authentifié du téléphone est utilisé."/>
+        </StackPanel>
+
+        <!-- Resultats -->
+        <Grid x:Name="ResultPanel" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="Résultat du calibrage" FontSize="22" FontWeight="SemiBold"/>
+            <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="10">
+                <Canvas x:Name="DistCanvas" ClipToBounds="True" Background="{StaticResource GraphBgBrush}"/>
+            </Border>
+            <StackPanel Grid.Row="2" Margin="0,12,0,0">
+                <TextBlock x:Name="TableText" FontFamily="Consolas" FontSize="12" TextWrapping="NoWrap"/>
+                <TextBlock x:Name="ProposedText" FontSize="15" FontWeight="SemiBold" Margin="0,10,0,0" Foreground="#4DD0E1"/>
+                <TextBlock x:Name="WarningText" Margin="0,8,0,0" Foreground="#FFB020"/>
+            </StackPanel>
+            <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,14,0,0">
+                <Button x:Name="ApplyButton" Content="Appliquer ces seuils" Style="{StaticResource PrimaryButton}" Click="Apply_Click"/>
+                <Button Content="Recommencer" Margin="8,0,0,0" Click="Restart_Click"/>
+                <Button Content="Annuler" Margin="8,0,0,0" Click="Cancel_Click"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

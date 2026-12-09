@@ -1,0 +1,35 @@
+# Secrets et données locales
+keystore/
+*.jks
+*.pass
+*.dpapi
+*.csv
+*.log
+local.properties
+**/cle-telephone*
+**/*secret*
+**/*password*
+**/*.keystore
+
+# Builds
+**/build/
+**/bin/
+**/obj/
+**/publish/
+.gradle/
+.vs/
+*.user
+*.apk
+*.exe
+*.pdb
+*.dll
+!docs/**
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+__pycache__/
+.venv/
