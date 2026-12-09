@@ -44,26 +44,42 @@ public partial class MainWindow : Window
     private SampleFeed? _calFeed;
     private EngineSnapshot? _lastSnap;
 
-    // Options de ligne de commande (verification visuelle)
-    private readonly string? _capturePath;
-    private readonly bool _quitAfterCapture;
-    private readonly double _captureDelaySec = 8;
+    // Options de ligne de commande (verification visuelle ; n'affecte pas l'instance d'Enzo)
+    private string? _capturePath;
+    private bool _quitAfterCapture;
+    private double _captureDelaySec = 8;
+    private UiThemeKind? _captureThemeOverride;
+    private bool _captureNoBle;
 
     public MainWindow()
     {
         InitializeComponent();
-        WindowHelper.ApplyDarkTitleBar(this);
 
         var args = Environment.GetCommandLineArgs();
         for (int i = 1; i < args.Length; i++)
         {
             if (args[i] == "--capture" && i + 1 < args.Length) _capturePath = args[++i];
+            else if (args[i] == "--capture-sortie" && i + 1 < args.Length) _capturePath = args[++i];
+            else if (args[i] == "--capture-theme" && i + 1 < args.Length)
+            {
+                var t = args[++i].Trim().ToLowerInvariant();
+                _captureThemeOverride = t is "clair" or "light" ? UiThemeKind.Light
+                    : t is "systeme" or "system" ? UiThemeKind.System
+                    : UiThemeKind.Dark;
+                _quitAfterCapture = true;
+                _captureNoBle = true;
+                if (_captureDelaySec >= 8) _captureDelaySec = 1.5;
+            }
             else if (args[i] == "--capture-delay" && i + 1 < args.Length && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) _captureDelaySec = d;
             else if (args[i] == "--quit-after-capture") _quitAfterCapture = true;
         }
 
         _settings = SettingsStore.Load();
-        ThemeApplier.Apply(_settings.Theme);
+        // Capture thème : n'écrit PAS reglages.json (override local uniquement).
+        var themeToApply = _captureThemeOverride ?? _settings.Theme;
+        ThemeApplier.Apply(themeToApply);
+        WindowHelper.ApplyDarkTitleBar(this, themeToApply == UiThemeKind.Dark
+            || (themeToApply == UiThemeKind.System && ThemeApplier.IsSystemDark()));
         _engine = new ProximityEngine(_settings);
         _verifier = new PxkVerifier(DpapiKeyStore.Load());
         _controller = new ActionController(new WindowsSystemActions(), msg => _journal.Write(msg));
@@ -75,7 +91,7 @@ public partial class MainWindow : Window
 
         FillThresholdBoxes(_settings);
         GraphAutoScaleCheck.IsChecked = _settings.GraphAutoScale;
-        ThemeCombo.SelectedIndex = _settings.Theme switch
+        ThemeCombo.SelectedIndex = themeToApply switch
         {
             UiThemeKind.Light => 1,
             UiThemeKind.System => 2,
@@ -109,7 +125,12 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             _timer.Start();
-            _ble.Start();
+            if (!_captureNoBle) _ble.Start();
+            else
+            {
+                DemoCheck.IsChecked = true;
+                SetDemo(true);
+            }
             if (_capturePath is not null) ScheduleCapture();
         };
         Closing += OnClosing;
@@ -265,6 +286,7 @@ public partial class MainWindow : Window
             "System" => UiThemeKind.System,
             _ => UiThemeKind.Dark,
         };
+        if (_captureThemeOverride is not null) return; // capture hors session : ne pas persister
         _settings.Theme = kind;
         ThemeApplier.Apply(kind);
         try { SettingsStore.Save(_settings); } catch { /* optionnel */ }

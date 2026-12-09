@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
 using ProximitePC.Engine;
@@ -64,6 +65,12 @@ public static class ThemeApplier
             Set(r, "AmberBrush", "#9A6B28");
             Set(r, "RedBrush", "#A33A3A");
             Set(r, "GraphBgBrush", "#E8E4DC");
+        }
+
+        if (Application.Current.MainWindow is Window w)
+        {
+            w.Background = (Brush)r["BgBrush"];
+            w.Foreground = (Brush)r["TextBrush"];
         }
     }
 

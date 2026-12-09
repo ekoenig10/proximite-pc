@@ -20,6 +20,8 @@ public static class GraphRenderer
 {
     public const double FixedYMax = -35;
     public const double FixedYMin = -105;
+    public const double MinAutoSpanDb = 10;
+    public const double AutoMarginDb = 2;
 
     private static readonly Brush BandProche = Frozen(Color.FromArgb(0x30, 0x2A, 0x9D, 0x8F));
     private static readonly Brush BandHesitant = Frozen(Color.FromArgb(0x28, 0xC4, 0x8B, 0x40));
@@ -40,6 +42,10 @@ public static class GraphRenderer
         return b;
     }
 
+    /// <summary>
+    /// Plage Y : uniquement les mesures / courbes visibles de la fenêtre (pas les seuils).
+    /// Ex. données −64…−70 → environ −62…−72 (marge), span min ~10 dB.
+    /// </summary>
     public static (double YMax, double YMin) ComputeYRange(GraphData d)
     {
         if (!d.AutoScale) return (FixedYMax, FixedYMin);
@@ -53,19 +59,22 @@ public static class GraphRenderer
                 vals.Add(p.Haut);
                 vals.Add(p.Bas);
             }
-        vals.Add(d.Settings.EntreeProche);
-        vals.Add(d.Settings.SortieProche);
-        vals.Add(d.Settings.Loin);
 
         if (vals.Count == 0) return (FixedYMax, FixedYMin);
 
         double dataMax = vals.Max();
         double dataMin = vals.Min();
-        double span = Math.Max(8, dataMax - dataMin);
-        double margin = Math.Max(3, span * 0.15);
-        double yMax = Math.Min(-30, dataMax + margin);
-        double yMin = Math.Max(-110, dataMin - margin);
-        if (yMax - yMin < 12) { yMax = Math.Min(-30, yMax + 4); yMin = yMax - 12; }
+        double span = Math.Max(MinAutoSpanDb, dataMax - dataMin);
+        double margin = Math.Max(AutoMarginDb, span * 0.12);
+        double mid = (dataMax + dataMin) / 2.0;
+        double half = span / 2.0 + margin;
+        double yMax = Math.Min(-30, mid + half);
+        double yMin = Math.Max(-110, mid - half);
+        if (yMax - yMin < MinAutoSpanDb)
+        {
+            yMax = Math.Min(-30, mid + MinAutoSpanDb / 2);
+            yMin = yMax - MinAutoSpanDb;
+        }
         return (yMax, yMin);
     }
 
@@ -85,16 +94,39 @@ public static class GraphRenderer
         double X(double t) => x0 + (t - (d.Now - d.Span)) / d.Span * pw;
 
         var s = d.Settings;
-        double yEntree = Y(s.EntreeProche), yLoin = Y(s.Loin), ySortie = Y(s.SortieProche);
 
-        AddRect(c, x0, y0, pw, Math.Max(0, yEntree - y0), BandProche);
-        AddRect(c, x0, yEntree, pw, Math.Max(0, yLoin - yEntree), BandHesitant);
-        AddRect(c, x0, yLoin, pw, Math.Max(0, y1 - yLoin), BandLoin);
-        AddText(c, "PROCHE", x1 - 4, y0 + 2, GreenLine, 11, 80, TextAlignment.Right, bold: true, opacity: 0.8);
-        AddText(c, "HÉSITANT", x1 - 4, Math.Min(yEntree, y1 - 16) + 2, BasLine, 11, 80, TextAlignment.Right, bold: true, opacity: 0.8);
-        AddText(c, "LOIN", x1 - 4, Math.Max(yLoin, y0) + 2, RedLine, 11, 80, TextAlignment.Right, bold: true, opacity: 0.8);
+        // Bandes découpées à la plage visible
+        double yEntreeVis = s.EntreeProche >= yMin && s.EntreeProche <= yMax ? Y(s.EntreeProche) : (s.EntreeProche > yMax ? y0 : y1);
+        double yLoinVis = s.Loin >= yMin && s.Loin <= yMax ? Y(s.Loin) : (s.Loin > yMax ? y0 : y1);
 
-        double stepDb = (yMax - yMin) <= 20 ? 2 : (yMax - yMin) <= 40 ? 5 : 10;
+        // PROCHE = au-dessus de l'entrée (dans la fenêtre visible)
+        if (s.EntreeProche < yMax)
+        {
+            double yEnd = s.EntreeProche > yMin ? Y(s.EntreeProche) : y1;
+            AddRect(c, x0, y0, pw, Math.Max(0, yEnd - y0), BandProche);
+        }
+        // HÉSITANT entre entrée et LOIN
+        if (s.Loin < yMax && s.EntreeProche > yMin)
+        {
+            double yA = Math.Max(y0, s.EntreeProche <= yMax ? Y(s.EntreeProche) : y0);
+            double yB = Math.Min(y1, s.Loin >= yMin ? Y(s.Loin) : y1);
+            AddRect(c, x0, yA, pw, Math.Max(0, yB - yA), BandHesitant);
+        }
+        // LOIN sous le seuil
+        if (s.Loin > yMin)
+        {
+            double yStart = s.Loin < yMax ? Y(s.Loin) : y0;
+            AddRect(c, x0, yStart, pw, Math.Max(0, y1 - yStart), BandLoin);
+        }
+
+        if (s.EntreeProche >= yMin && s.EntreeProche <= yMax)
+            AddText(c, "PROCHE", x1 - 4, y0 + 2, GreenLine, 11, 80, TextAlignment.Right, bold: true, opacity: 0.75);
+        if (s.Loin < yMax && s.EntreeProche > yMin)
+            AddText(c, "HÉSITANT", x1 - 4, Math.Clamp(yEntreeVis + 2, y0, y1 - 16), BasLine, 11, 80, TextAlignment.Right, bold: true, opacity: 0.75);
+        if (s.Loin >= yMin && s.Loin <= yMax)
+            AddText(c, "LOIN", x1 - 4, Math.Clamp(yLoinVis + 2, y0, y1 - 16), RedLine, 11, 80, TextAlignment.Right, bold: true, opacity: 0.75);
+
+        double stepDb = (yMax - yMin) <= 16 ? 2 : (yMax - yMin) <= 40 ? 5 : 10;
         double first = Math.Floor(yMax / stepDb) * stepDb;
         for (double v = first; v >= yMin - 0.01; v -= stepDb)
         {
@@ -117,12 +149,9 @@ public static class GraphRenderer
         Canvas.SetTop(frame, y0);
         c.Children.Add(frame);
 
-        AddLine(c, x0, yEntree, x1, yEntree, GreenLine, 1.5, null);
-        AddLine(c, x0, ySortie, x1, ySortie, GreenLine, 1.2, new DoubleCollection { 4, 3 });
-        AddLine(c, x0, yLoin, x1, yLoin, RedLine, 1.5, null);
-        AddText(c, $"entrée {s.EntreeProche:0}", x0 + 4, yEntree - 15, GreenLine, 10.5, 90, TextAlignment.Left);
-        AddText(c, $"sortie {s.SortieProche:0}", x0 + 4, ySortie + 1, GreenLine, 10.5, 90, TextAlignment.Left, opacity: 0.8);
-        AddText(c, $"loin {s.Loin:0}", x0 + 4, yLoin + 1, RedLine, 10.5, 90, TextAlignment.Left);
+        DrawThreshold(c, s.EntreeProche, $"entrée {s.EntreeProche:0}", yMax, yMin, y0, y1, x0, x1, Y, GreenLine, dashed: false);
+        DrawThreshold(c, s.SortieProche, $"sortie {s.SortieProche:0}", yMax, yMin, y0, y1, x0, x1, Y, GreenLine, dashed: true);
+        DrawThreshold(c, s.Loin, $"LOIN {s.Loin:0}", yMax, yMin, y0, y1, x0, x1, Y, RedLine, dashed: false);
 
         DrawCurve(c, d.History, p => p.Bas, X, Y, BasLine, 1.6, d, new DoubleCollection { 5, 3 });
         DrawCurve(c, d.History, p => p.Haut, X, Y, HautLine, 2.6, d, null);
@@ -163,6 +192,29 @@ public static class GraphRenderer
             Canvas.SetLeft(t, x0 + (pw - t.Width) / 2);
             Canvas.SetTop(t, y0 + ph * 0.38);
             c.Children.Add(t);
+        }
+    }
+
+    /// <summary>Ligne de seuil si dans la plage ; sinon repère au bord (haut ▴ / bas ▾).</summary>
+    private static void DrawThreshold(Canvas c, double value, string label,
+        double yMax, double yMin, double y0, double y1, double x0, double x1,
+        Func<double, double> Y, Brush brush, bool dashed)
+    {
+        if (value >= yMin && value <= yMax)
+        {
+            double y = Y(value);
+            AddLine(c, x0, y, x1, y, brush, dashed ? 1.2 : 1.5, dashed ? new DoubleCollection { 4, 3 } : null);
+            AddText(c, label, x0 + 4, dashed ? y + 1 : y - 15, brush, 10.5, 100, TextAlignment.Left, opacity: dashed ? 0.8 : 1);
+            return;
+        }
+
+        if (value > yMax)
+        {
+            AddText(c, label + " ▴", x0 + 4, y0 + 2, brush, 10.5, 120, TextAlignment.Left, opacity: 0.85);
+        }
+        else
+        {
+            AddText(c, label + " ▾", x0 + 4, y1 - 16, brush, 10.5, 120, TextAlignment.Left, opacity: 0.85);
         }
     }
 
@@ -230,8 +282,8 @@ public static class GraphRenderer
             Opacity = opacity,
             TextWrapping = TextWrapping.NoWrap,
         };
-        double left = align == TextAlignment.Right && width > 0 ? x - width : x;
-        Canvas.SetLeft(t, left);
+        double leftPos = align == TextAlignment.Right && width > 0 ? x - width : x;
+        Canvas.SetLeft(t, leftPos);
         Canvas.SetTop(t, y);
         c.Children.Add(t);
     }

@@ -3,7 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ProximitePC - proximité BLE téléphone / PC"
         Width="1240" Height="800" MinWidth="1040" MinHeight="680"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextBrush}">
     <Grid Margin="14">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
@@ -68,8 +70,8 @@
                             <Button x:Name="SpanButton" Content="Fenêtre : 60 s" Padding="10,2" Click="SpanButton_Click"/>
                         </StackPanel>
                     </Grid>
-                    <Border Grid.Row="1" Background="{StaticResource GraphBgBrush}" CornerRadius="6" ClipToBounds="True">
-                        <Canvas x:Name="GraphCanvas" ClipToBounds="True" Background="{StaticResource GraphBgBrush}"
+                    <Border Grid.Row="1" Background="{DynamicResource GraphBgBrush}" CornerRadius="6" ClipToBounds="True">
+                        <Canvas x:Name="GraphCanvas" ClipToBounds="True" Background="{DynamicResource GraphBgBrush}"
                                 SizeChanged="GraphCanvas_SizeChanged" MinHeight="220"/>
                     </Border>
                 </Grid>
@@ -97,7 +99,7 @@
             <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="12,8">
                 <StackPanel>
                     <TextBlock Text="JOURNAL (dernières lignes)" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
-                    <TextBlock x:Name="LogText" FontFamily="Consolas" FontSize="12" Foreground="#B8C2D6" TextWrapping="NoWrap"
+                    <TextBlock x:Name="LogText" FontFamily="Consolas" FontSize="12" Foreground="{DynamicResource DimBrush}" TextWrapping="NoWrap"
                                TextTrimming="CharacterEllipsis" Height="84"/>
                 </StackPanel>
             </Border>
@@ -106,8 +108,21 @@
         <!-- ============ Colonne droite : reglages ============ -->
         <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
-                <!-- Mode reel -->
+                <!-- Apparence (toujours visible en haut, hors bas de scroll) -->
                 <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="APPARENCE" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Thème de l'interface" Style="{StaticResource Dim}" Margin="0,0,0,4"/>
+                        <ComboBox x:Name="ThemeCombo" SelectionChanged="ThemeCombo_Changed">
+                            <ComboBoxItem Content="Sombre" Tag="Dark"/>
+                            <ComboBoxItem Content="Clair" Tag="Light"/>
+                            <ComboBoxItem Content="Système" Tag="System"/>
+                        </ComboBox>
+                    </StackPanel>
+                </Border>
+
+                <!-- Mode reel -->
+                <Border Style="{StaticResource Card}" Margin="0,12,0,0">
                     <StackPanel>
                         <TextBlock Text="ACTIONS" Style="{StaticResource SectionTitle}"/>
                         <ToggleButton x:Name="RealModeToggle" Style="{StaticResource SwitchToggle}"
@@ -169,7 +184,7 @@
                             <Button Content="Appliquer" Style="{StaticResource PrimaryButton}" Click="ApplyThresholds_Click"/>
                             <Button Content="Valeurs par défaut" Margin="8,0,0,0" Click="ResetThresholds_Click"/>
                         </StackPanel>
-                        <TextBlock x:Name="ThresholdMsg" Margin="0,8,0,0" Foreground="{StaticResource AmberBrush}" Visibility="Collapsed"/>
+                        <TextBlock x:Name="ThresholdMsg" Margin="0,8,0,0" Foreground="{DynamicResource AmberBrush}" Visibility="Collapsed"/>
                         <Button Content="Calibrer…  (collé, 2 m, 5 m, 10 m)" Margin="0,10,0,0" Click="Calibrate_Click"/>
                         <TextBlock Style="{StaticResource Dim}" Margin="0,8,0,0"
                                    Text="Règle : ≤ 2 m = PROCHE (jamais de verrouillage). LOIN seulement au-delà d'environ 5 m, confirmé."/>
@@ -216,12 +231,6 @@
                 <Border Style="{StaticResource Card}" Margin="0,12,0,12">
                     <StackPanel>
                         <TextBlock Text="APPLICATION" Style="{StaticResource SectionTitle}"/>
-                        <TextBlock Text="Thème" Style="{StaticResource Dim}" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="ThemeCombo" Margin="0,0,0,10" SelectionChanged="ThemeCombo_Changed">
-                            <ComboBoxItem Content="Sombre" Tag="Dark"/>
-                            <ComboBoxItem Content="Clair" Tag="Light"/>
-                            <ComboBoxItem Content="Système" Tag="System"/>
-                        </ComboBox>
                         <CheckBox x:Name="AutoStartCheck" Content="Démarrer à l'ouverture de session (HKCU\Run)" Click="AutoStart_Click"/>
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <Button x:Name="UpdateButton" Content="Vérifier les mises à jour" Click="Update_Click"/>
