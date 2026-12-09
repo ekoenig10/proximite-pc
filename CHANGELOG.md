@@ -3,6 +3,20 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.2.5] / [1.2.3] - 2026-12-09
+
+### Ajouté
+
+- Journal forensic Windows (niveau Détaillé par défaut) : une ligne/annonce (RSSI, BT anonymisé, compteur, keyId, auth/rejet, doublon), chaque calcul filtre (p75/p45/pente/n/Hampel), chaque tick FSM, UI/calibrage/thème, exceptions avec pile, veille système.
+- Panneau Journal : lignes complètes, filtre catégorie, défilement auto optionnel, export CSV journal + CSV graphe aligné.
+- Journal Android : niveau Détaillé, rotation 5×2 Mo, écriture async, cycles service / batterie / BT / émissions ; export/partage conservé.
+- Test : aucune ligne de journal ne contient la clé de test ; adresse BT jamais en clair.
+
+### Modifié
+
+- Exe **1.2.3** ; APK **1.2.5** (versionCode 10205).
+- Design : icône 16 px pixel-perfect, glyphe recentré, bandes graphe vert/ambre/rouge neutres 6–8 %, interrupteur « Mode réel (verrouille le PC) » + badge SIMULATION.
+
 ## [1.2.4] - 2026-12-09
 
 ### Modifié

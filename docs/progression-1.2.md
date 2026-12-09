@@ -8,6 +8,16 @@
 | D — Audit | `07493f8` | Fait — `docs/audit-securite.md`, correctifs, APK 1.2.2 |
 | E — Préparation publi | `bc9af43` | Fait — README, SECURITY, CHANGELOG, templates, annonce |
 
+## Journal complet + finitions design (exe 1.2.3 / APK 1.2.5)
+
+| Bloc | Commit | État |
+|------|--------|------|
+| Journal Windows (core + wiring) | (ci-dessous) | Fait — Détaillé défaut, async 5×2 Mo, DeviceAnon, filtre/FSM/BLE, tests secrets |
+| Panneau Journal + CSV graphe | (même lot UI) | Fait — pas de troncature, filtres, autoscroll, CSV journal/graphe |
+| Journal Android | (ci-dessous) | Fait — Détaillé, 5×2 Mo async, tick/batterie/BT/émission |
+| Design | (ci-dessous) | Fait — icône 16 px, glyphe centré, bandes neutres, badge SIMULATION |
+| Builds locaux | (journal) | Exe 1.2.3 + APK 1.2.5 ; Desktop exe intact ; rien publié |
+
 ## Design UI 1.2.1 (interface seule)
 
 | Bloc | Commit | État |
@@ -27,6 +37,8 @@
 | `windows/publish/ProximitePC.exe` | 1.2.2 | `17F855D7B577D6B01617088D746914B0871F25E64BC4667F9ECBB5FF861D4260` | Releases seules ; backup `windows/publish-backup-1.2.1-*` ; **pas** touché `Desktop\ProximitePC.exe` |
 | `android/sortie/ProximitePC-1.2.3.apk` | 1.2.3 / code 10203 | `4E2490A5F1CD223A6EA694F655622D09CA239A72140EEDD91E5D92020376DBE6` | Design icônes ; cert `14798e5c…c57e` |
 | `android/sortie/ProximitePC-1.2.4.apk` | 1.2.4 / code 10204 | `007AD75380C366ACD6D9D31B9221B85F6EA39E2AAC6667DFDD3912A228C4CA58` | Signé emby-prod, même cert `14798e5c…c57e` ; **rien envoyé en ligne** |
+| `windows/publish/ProximitePC.exe` | 1.2.3 | `68A34E7E0908E1FF26F6B0E55CD56995C28C390AFC365C4CEC4A8F7D229AA419` | Journal forensic + design ; backup `windows/publish-backup-1.2.2-*` ; **pas** touché `Desktop\ProximitePC.exe` |
+| `android/sortie/ProximitePC-1.2.5.apk` | 1.2.5 / code 10205 | `21A1AE94B3286039F7F8CC6D5ACB1FCE2E066787AA79024FD054025C70B0B385` | Signé emby-prod, cert `14798e5c…c57e` ; **rien envoyé en ligne** |
 
 ### Sans source tierce (GitHub Releases uniquement)
 
