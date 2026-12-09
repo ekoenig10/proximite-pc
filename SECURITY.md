@@ -8,9 +8,7 @@ Hors périmètre : le stack Bluetooth du système d’exploitation, Windows Hell
 
 ## Signalement
 
-Utiliser les **GitHub Security advisories** du dépôt (une fois le dépôt public créé), ou l’emplacement suivant une fois renseigné :
-
-`<à renseigner>`
+Signaler via les GitHub Security Advisories du dépôt (onglet Security → Report a vulnerability) : https://github.com/ekoenig10/proximite-pc/security/advisories/new
 
 Ne pas ouvrir d’issue publique avec une clé, un HMAC, un keystore ou un dump de session d’appairage.
 
