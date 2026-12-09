@@ -1,0 +1,10 @@
+# Allowlist : vecteurs / fixtures de TEST documentés (clé 0x00..0x1f), pas de secrets prod.
+title = "proximite-pc"
+
+[allowlist]
+description = "Tests PXK1 et QR de test séquentiel"
+paths = [
+  '''testdata/''',
+  '''windows/ProximitePC\.Tests/''',
+  '''android/app/src/test/''',
+]

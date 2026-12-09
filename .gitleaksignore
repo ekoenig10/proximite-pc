@@ -1,0 +1,2 @@
+# Les fingerprints gitleaks (rule digests) iront ici si un faux positif apparaît.
+# Les chemins de tests sont allowlistés dans .gitleaks.toml (vecteurs PXK1 0x00..0x1f documentés).
