@@ -312,7 +312,7 @@ object UpdateChecker {
         val session = pi.openSession(id)
         try {
             session.openWrite(NOM_APK, 0, apk.length()).use { out ->
-                apk.inputStream.use { it.copyTo(out) }
+                apk.inputStream().use { it.copyTo(out) }
                 session.fsync(out)
             }
             val intent = Intent(ctx, InstallResultReceiver::class.java).setPackage(ctx.packageName)
