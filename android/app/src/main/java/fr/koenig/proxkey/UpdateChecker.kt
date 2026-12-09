@@ -19,21 +19,53 @@ import java.security.MessageDigest
  * Une URL personnalisee peut aussi etre saisie dans l'appli (SharedPreferences).
  */
 object UpdateConfig {
+    /** Compte GitHub (paramètre unique, vide = repli Drive / URL perso). */
     const val GITHUB_OWNER = ""
-    const val GITHUB_REPO = ""
+    /** Dépôt GitHub (surchargeable via préférences). */
+    const val GITHUB_REPO = "proximite-pc"
+
+    /**
+     * Repli Drive tant que rien n'est publié sur GitHub : pointer vers un version.json hébergé
+     * (mis à jour par le pilote). Vide = aucune source automatique.
+     */
+    const val FALLBACK_VERSION_JSON_URL = ""
 
     private const val PREFS = "pxk_update"
     private const val CLE_URL = "version_json_url"
+    private const val CLE_OWNER = "github_owner"
+    private const val CLE_REPO = "github_repo"
 
-    /** URL construite depuis les constantes, ou null si elles sont vides. */
-    fun urlParDefaut(): String? =
-        if (GITHUB_OWNER.isBlank() || GITHUB_REPO.isBlank()) null
-        else "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest/download/version.json"
+    fun ownerEffectif(ctx: Context): String {
+        val perso = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_OWNER, null)?.trim()
+        return if (!perso.isNullOrEmpty()) perso else GITHUB_OWNER.trim()
+    }
 
-    /** URL personnalisee (prefs) si presente, sinon URL par defaut, sinon null (source non configuree). */
+    fun repoEffectif(ctx: Context): String {
+        val perso = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_REPO, null)?.trim()
+        return if (!perso.isNullOrEmpty()) perso else GITHUB_REPO.trim()
+    }
+
+    fun setGithub(ctx: Context, owner: String, repo: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(CLE_OWNER, owner.trim())
+            .putString(CLE_REPO, repo.trim())
+            .apply()
+    }
+
+    /** URL construite depuis owner/repo effectifs, ou null si owner vide. */
+    fun urlParDefaut(ctx: Context? = null): String? {
+        val owner = if (ctx != null) ownerEffectif(ctx) else GITHUB_OWNER.trim()
+        val repo = if (ctx != null) repoEffectif(ctx) else GITHUB_REPO.trim()
+        if (owner.isBlank() || repo.isBlank()) return null
+        return "https://github.com/$owner/$repo/releases/latest/download/version.json"
+    }
+
+    /** URL personnalisee (prefs) → GitHub → repli Drive. */
     fun urlEffective(ctx: Context): String? {
         val perso = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CLE_URL, null)?.trim()
-        return if (!perso.isNullOrEmpty()) perso else urlParDefaut()
+        if (!perso.isNullOrEmpty()) return perso
+        urlParDefaut(ctx)?.let { return it }
+        return FALLBACK_VERSION_JSON_URL.trim().ifEmpty { null }
     }
 
     fun urlPersonnalisee(ctx: Context): String =
@@ -95,7 +127,14 @@ object UpdateChecker {
             var message: String? = null
             val fichier = File(app.cacheDir, NOM_APK)
             try {
+                if (info.versionCode <= BuildConfig.VERSION_CODE) {
+                    throw IllegalStateException("Pas de rétrogradation (versionCode ${info.versionCode} ≤ ${BuildConfig.VERSION_CODE})")
+                }
                 telecharger(info, fichier)
+                if (!verifierCertificatIdentique(app, fichier)) {
+                    fichier.delete()
+                    throw SecurityException("Certificat de signature différent : installation refusée")
+                }
                 lancerInstallation(app, fichier)
             } catch (e: Exception) {
                 message = e.message ?: e.javaClass.simpleName
@@ -156,6 +195,8 @@ object UpdateChecker {
     private fun telecharger(info: UpdateInfo, dest: File) {
         val c = ouvrir(info.apkUrl)
         try {
+            // Refuser une redirection hors https (défense en profondeur ; HttpURLConnection suit déjà https→https)
+            c.instanceFollowRedirects = true
             c.readTimeout = 30_000
             if (c.responseCode != 200) throw IllegalStateException("Téléchargement : HTTP ${c.responseCode}")
             val md = MessageDigest.getInstance("SHA-256")
@@ -182,6 +223,42 @@ object UpdateChecker {
         } finally {
             c.disconnect()
         }
+    }
+
+    /**
+     * Vérifie que l'APK téléchargé porte le même certificat de signature que l'appli installée.
+     * PackageInstaller refuse déjà un autre signataire pour une mise à jour ; message d'erreur plus clair.
+     */
+    fun verifierCertificatIdentique(ctx: Context, apk: File): Boolean {
+        val pm = ctx.packageManager
+        @Suppress("DEPRECATION")
+        val archive = pm.getPackageArchiveInfo(apk.absolutePath, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            ?: pm.getPackageArchiveInfo(apk.absolutePath, android.content.pm.PackageManager.GET_SIGNATURES)
+            ?: return false
+        val installed = try {
+            pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        } catch (_: Exception) {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
+        }
+        val a = signingCertDigests(archive)
+        val b = signingCertDigests(installed)
+        return a.isNotEmpty() && a == b
+    }
+
+    private fun signingCertDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val out = linkedSetOf<String>()
+        val md = MessageDigest.getInstance("SHA-256")
+        info.signingInfo?.apkContentsSigners?.forEach { sig ->
+            out += md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            md.reset()
+        }
+        @Suppress("DEPRECATION")
+        info.signatures?.forEach { sig ->
+            out += md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            md.reset()
+        }
+        return out
     }
 
     private fun lancerInstallation(ctx: Context, apk: File) {

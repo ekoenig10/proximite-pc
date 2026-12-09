@@ -251,12 +251,13 @@ class MainActivity : Activity() {
         val e = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setText(UpdateConfig.urlPersonnalisee(this@MainActivity))
-            hint = UpdateConfig.urlParDefaut() ?: "https://…/version.json"
+            hint = UpdateConfig.urlParDefaut(this@MainActivity) ?: "https://…/version.json"
         }
         AlertDialog.Builder(this).setTitle("Source des mises à jour")
             .setMessage(
-                if (UpdateConfig.urlParDefaut() == null) "Source par défaut non configurée. Saisir l'URL https de version.json."
-                else "Laisser vide pour utiliser la source par défaut."
+                if (UpdateConfig.urlEffective(this@MainActivity) == null)
+                    "Source non configurée. Saisir l'URL https de version.json (GitHub Releases ou Drive)."
+                else "Laisser vide pour utiliser GitHub / le repli Drive configuré."
             )
             .setView(e)
             .setPositiveButton("Enregistrer") { _, _ ->

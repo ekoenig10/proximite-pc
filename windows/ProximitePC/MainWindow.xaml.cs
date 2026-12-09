@@ -122,12 +122,15 @@ public partial class MainWindow : Window
         RefreshApkQr();
         RefreshKeyStatus();
         AutoStartCheck.IsChecked = AutoStart.IsEnabled();
-        UpdateButton.IsEnabled = UpdateConfig.Enabled;
-        UpdateButton.ToolTip = UpdateConfig.Enabled
-            ? "Interroge la dernière release GitHub (une seule requête)."
-            : "Désactivé : UpdateConfig.GITHUB_OWNER / GITHUB_REPO sont vides.";
+        var majOk = UpdateConfig.IsConfigured(_settings);
+        UpdateButton.IsEnabled = majOk;
+        UpdateButton.ToolTip = majOk
+            ? "Interroge la dernière release GitHub (une seule requête HTTPS)."
+            : "Désactivé : GITHUB_OWNER vide — renseigner la constante ou les réglages. Repli Drive pour l'APK (QR).";
         VersionText.Text = $"ProximitePC {UpdateChecker.CurrentVersion} · mises à jour : " +
-                           (UpdateConfig.Enabled ? $"{UpdateConfig.GITHUB_OWNER}/{UpdateConfig.GITHUB_REPO}" : "désactivées (source non configurée)");
+                           (majOk
+                               ? $"{UpdateConfig.EffectiveOwner(_settings)}/{UpdateConfig.EffectiveRepo(_settings)}"
+                               : "désactivées (repli Drive APK)");
         UpdateModeBadge();
         JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Debug ? 1 : 0;
         if (_settings.Loin <= Calibrator.LoinPrudentMax && Math.Abs(_settings.Loin - (-88)) < 0.1)
@@ -753,16 +756,18 @@ public partial class MainWindow : Window
 
     private async void Update_Click(object sender, RoutedEventArgs e)
     {
-        if (!UpdateConfig.Enabled)
+        if (!UpdateConfig.IsConfigured(_settings))
         {
-            MessageBox.Show(this, "Source de mise à jour non configurée (UpdateConfig.GITHUB_OWNER / GITHUB_REPO vides).",
+            MessageBox.Show(this,
+                "Source GitHub non configurée (GITHUB_OWNER vide). L'APK reste téléchargeable via le QR Drive. " +
+                "Pour activer les MAJ exe : renseigner UpdateConfig.GITHUB_OWNER ou les champs GitHub dans reglages (à venir).",
                 "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         UpdateButton.IsEnabled = false;
         try
         {
-            var info = await UpdateChecker.CheckAsync();
+            var info = await UpdateChecker.CheckAsync(_settings);
             if (!info.Available)
             {
                 MessageBox.Show(this, $"Vous avez la dernière version ({info.CurrentVersion}).", "Mises à jour",
@@ -775,7 +780,11 @@ public partial class MainWindow : Window
                     "Mise à jour disponible", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 var url = info.DownloadUrl ?? info.ReleaseUrl;
                 if (r == MessageBoxResult.Yes && url is not null)
+                {
+                    if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("URL de téléchargement non HTTPS.");
                     Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                }
             }
         }
         catch (Exception ex)
@@ -784,7 +793,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            UpdateButton.IsEnabled = UpdateConfig.Enabled;
+            UpdateButton.IsEnabled = UpdateConfig.IsConfigured(_settings);
         }
     }
 

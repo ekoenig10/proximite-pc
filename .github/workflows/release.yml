@@ -27,6 +27,21 @@ jobs:
           echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > keystore/proxkey-release.jks
           printf '%s' "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" > keystore/keystore.pass
           chmod 600 keystore/*
+      - name: Inject version from tag
+        working-directory: android
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          IFS=. read -r MA MI PA <<EOF
+          ${VER}
+          EOF
+          MA=${MA:-0}; MI=${MI:-0}; PA=${PA:-0}
+          CODE=$((10#$MA * 10000 + 10#$MI * 100 + 10#$PA))
+          echo "versionName=$VER versionCode=$CODE"
+          sed -i -E "s/versionCode = [0-9]+/versionCode = ${CODE}/" app/build.gradle.kts
+          sed -i -E "s/versionName = \"[^\"]+\"/versionName = \"${VER}\"/" app/build.gradle.kts
+          grep -E 'versionCode|versionName' app/build.gradle.kts
       - name: Build release APK
         working-directory: android
         env:
@@ -40,7 +55,7 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           mkdir -p sortie
           cp app/build/outputs/apk/release/app-release.apk sortie/ProximitePC.apk
-          sha256sum sortie/ProximitePC.apk | awk '{print $1}' > sortie/ProximitePC.apk.sha256
+          sha256sum sortie/ProximitePC.apk | awk '{print $1}' | tee sortie/ProximitePC.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: apk
@@ -55,6 +70,19 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+      - name: Inject version from tag
+        working-directory: windows
+        shell: pwsh
+        run: |
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          $csproj = Get-ChildItem -Recurse -Filter ProximitePC.csproj | Select-Object -First 1
+          (Get-Content $csproj.FullName) `
+            -replace '<Version>[^<]+</Version>', "<Version>$ver</Version>" `
+            -replace '<AssemblyVersion>[^<]+</AssemblyVersion>', "<AssemblyVersion>$ver.0</AssemblyVersion>" `
+            -replace '<FileVersion>[^<]+</FileVersion>', "<FileVersion>$ver.0</FileVersion>" `
+            -replace '<InformationalVersion>[^<]+</InformationalVersion>', "<InformationalVersion>$ver</InformationalVersion>" |
+            Set-Content $csproj.FullName
+          Select-String -Path $csproj.FullName -Pattern 'Version>' 
       - name: Test + publish
         working-directory: windows
         shell: pwsh
@@ -66,10 +94,17 @@ jobs:
             dotnet publish .\ProximitePC\ProximitePC.csproj -c Release -r win-x64 --self-contained true `
               -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o .\publish
           }
+          $exe = ".\publish\ProximitePC.exe"
+          if (-not (Test-Path $exe)) { throw "exe manquant" }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path ".\publish\ProximitePC.exe.sha256" -Value $hash -NoNewline
+          Write-Host "exe sha256=$hash"
       - uses: actions/upload-artifact@v4
         with:
           name: exe
-          path: windows/publish/ProximitePC.exe
+          path: |
+            windows/publish/ProximitePC.exe
+            windows/publish/ProximitePC.exe.sha256
 
   release:
     needs: [apk, windows]
@@ -79,26 +114,31 @@ jobs:
       - name: version.json compact + rename
         run: |
           set -euo pipefail
-          SHA=$(tr -d '[:space:]' < apk/ProximitePC.apk.sha256)
+          SHA_APK=$(tr -d '[:space:]' < apk/ProximitePC.apk.sha256)
+          SHA_EXE=$(tr -d '[:space:]' < exe/ProximitePC.exe.sha256)
           mv apk/ProximitePC.apk ProximitePC.apk
+          mv apk/ProximitePC.apk.sha256 ProximitePC.apk.sha256
           mv exe/ProximitePC.exe ProximitePC.exe
+          mv exe/ProximitePC.exe.sha256 ProximitePC.exe.sha256
           TAG="${GITHUB_REF_NAME}"
           VER="${TAG#v}"
-          # v1.1.0 -> 10100 ; v2.0.1 -> 20001
           IFS=. read -r MA MI PA <<EOF
           ${VER}
           EOF
           MA=${MA:-0}; MI=${MI:-0}; PA=${PA:-0}
           CODE=$((10#$MA * 10000 + 10#$MI * 100 + 10#$PA))
           APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/ProximitePC.apk"
-          printf '{"versionCode":%s,"versionName":"%s","apkUrl":"%s","sha256":"%s","notes":"Release %s"}\n' \
-            "$CODE" "$VER" "$APK_URL" "$SHA" "$TAG" > version.json
-          # une seule ligne, JSON compact
+          printf '{"versionCode":%s,"versionName":"%s","apkUrl":"%s","sha256":"%s","exeSha256":"%s","notes":"Release %s"}\n' \
+            "$CODE" "$VER" "$APK_URL" "$SHA_APK" "$SHA_EXE" "$TAG" > version.json
           test "$(wc -l < version.json)" -eq 1
-          head -c 200 version.json; echo
+          test ${#SHA_APK} -eq 64
+          test ${#SHA_EXE} -eq 64
+          head -c 240 version.json; echo
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             ProximitePC.apk
+            ProximitePC.apk.sha256
             ProximitePC.exe
+            ProximitePC.exe.sha256
             version.json

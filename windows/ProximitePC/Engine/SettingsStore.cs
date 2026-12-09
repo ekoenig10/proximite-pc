@@ -9,8 +9,10 @@ public enum UiThemeKind { Dark, Light, System }
 /// <summary>Reglages utilisateur (seuils du moteur et options). Le mode reel n'est JAMAIS persiste.</summary>
 public sealed class ProximitySettings
 {
-    public const string DefaultApkUrl = "https://drive.google.com/file/d/1U6iqGrziwp8c89uK5qDgCpxDsWTUSJsw/view?usp=drivesdk";
+    /// <summary>APK 1.2.0 (Drive) — SHA-256 1656560247052f16ae4fce06c0dbe0e949b1a2567771fdb935a12345eeb0087a.</summary>
+    public const string DefaultApkUrl = "https://drive.google.com/file/d/1-0LP-K019lK9IpcrPH13G_92wIv51RGA/view?usp=drivesdk";
     internal const string LegacyApkUrlV10 = "https://drive.google.com/file/d/1AzuQ4xwSd18XEdTmFEz-rCuk8JdvZ33v/view?usp=drivesdk";
+    internal const string LegacyApkUrlV11 = "https://drive.google.com/file/d/1U6iqGrziwp8c89uK5qDgCpxDsWTUSJsw/view?usp=drivesdk";
 
     /// <summary>Quantile haut (estimation de la proximite : robuste aux creux dus au corps / a la main).</summary>
     public const double QuantileHaut = 0.75;
@@ -40,6 +42,12 @@ public sealed class ProximitySettings
 
     /// <summary>Niveau de journal : Info (défaut) ou Debug (annonces détaillées).</summary>
     public LogLevel JournalLevel { get; set; } = LogLevel.Info;
+
+    /// <summary>Surcharge utilisateur du propriétaire GitHub (vide = constante UpdateConfig).</summary>
+    public string GithubOwner { get; set; } = "";
+
+    /// <summary>Surcharge utilisateur du dépôt GitHub (vide = constante UpdateConfig).</summary>
+    public string GithubRepo { get; set; } = "";
 
     public ProximitySettings Clone() => (ProximitySettings)MemberwiseClone();
 
@@ -106,7 +114,8 @@ public static class SettingsStore
             if (s is null || s.Validate() is not null) return new ProximitySettings();
             bool dirty = false;
             if (string.IsNullOrWhiteSpace(s.ApkUrl) ||
-                string.Equals(s.ApkUrl.Trim(), ProximitySettings.LegacyApkUrlV10, StringComparison.OrdinalIgnoreCase))
+                string.Equals(s.ApkUrl.Trim(), ProximitySettings.LegacyApkUrlV10, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s.ApkUrl.Trim(), ProximitySettings.LegacyApkUrlV11, StringComparison.OrdinalIgnoreCase))
             {
                 s.ApkUrl = ProximitySettings.DefaultApkUrl;
                 dirty = true;
