@@ -388,13 +388,13 @@ public partial class MainWindow : Window
             StStability.Text = "variable";
         else
             StStability.Text = "instable";
-        if (s.SousLoin)
+        if (s.Etat is ProximityState.Perdu or ProximityState.Recherche || !s.SousLoin)
+            StLockCountdown.Text = "–";
+        else
         {
             double left = Math.Max(0, s.ConfirmRequis - s.ConfirmEcoule);
             StLockCountdown.Text = left <= 0.05 ? "imminent" : $"{left:0.0} s";
         }
-        else
-            StLockCountdown.Text = "–";
 
         StRate.Text = s.AnnoncesParSec.ToString("0.0", inv);
         StLast.Text = s.Dernier is null ? "–" : $"{s.Dernier:0} dBm";

@@ -15,9 +15,24 @@
 | P0 — Hiérarchie / langage | `9806d15` | Fait — en-tête, Diagnostic, 3 métriques, graphe épuré |
 | P1 — Palette / typo | `820e3c5` | Fait — tokens Fluent, Segoe UI Variable, AA |
 | P2 — Densité / forme | `4df3431` | Fait — deux panneaux + filets |
-| Icônes / logo | *(en cours)* | Glyphe cadenas+onde #1E3A5F, 16/20/32/48/256, adaptive Android, ic_proxkey blanc, APK 1.2.3 |
-| Build exe 1.2.1 + captures | — | À faire |
+| Icônes / logo | `50d39df` | Fait — glyphe cadenas+onde #1E3A5F, adaptive Android, APK 1.2.3 |
+| Polish countdown PERDU | *(à committer)* | `StLockCountdown` reste « – » en PERDU/RECHERCHE |
 
-Note P0 : `SettingsStore.SetDataDirectoryOverride` ajouté pour instances de test (`--data-dir`) sans toucher `%APPDATA%\ble-proximite` d'Enzo. Pas de changement de seuils/protocole/BLE.
+### Build
+
+| Artefact | Version | SHA-256 | Notes |
+|----------|---------|---------|-------|
+| `windows/publish/ProximitePC.exe` | 1.2.1 | `4E91EE5A4A64ACBC92E4E0CA3CB64586D140832FDA55E2CE6D9DDB2EBBD6C817` | Publish local ; backup `windows/publish-backup-1.2.0-*` ; **pas** touché `Desktop\ProximitePC.exe` |
+| `android/sortie/ProximitePC-1.2.3.apk` | 1.2.3 / code 10203 | `4E2490A5F1CD223A6EA694F655622D09CA239A72140EEDD91E5D92020376DBE6` | Signé emby-prod, cert SHA-256 `14798e5c…c57e` (identique) ; **rien envoyé en ligne** |
+
+### Captures (`C:\Users\e.koenig\Desktop\Outils\ble-proximite\captures-design`)
+
+Instance test : `--demo --data-dir %TEMP%\proximite-pc-design-captures` (pas de lecture/écriture de `%APPDATA%\ble-proximite\reglages.json` d’Enzo). Capture fenêtre via DwmGetWindowAttribute + PrintWindow.
+
+- `etat-{proche,hesitant,loin,perdu}-{sombre,clair}-{1024x640,plein}.png` (16 fichiers)
+- `planche-icones-clair.png`, `planche-icones-sombre.png`
+- Script : `lancer-captures.ps1`
+
+Note P0 : `SettingsStore.SetDataDirectoryOverride` pour `--data-dir` (isolation test). Aucun changement de seuils/protocole/BLE/moteur.
 
 Aucun remote, aucun push.
