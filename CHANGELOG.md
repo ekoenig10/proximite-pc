@@ -3,6 +3,17 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.3.1] - 2026-12-09
+
+### Corrigé
+
+- Faux LOIN après trou de réception (incident 22:23) : confirmation gelée/RAZ, min. 6 échantillons / 4,5 s, garde PROCHE récent 60 s.
+- Sur veille moderne, plus d’extinction écran forcée (qui mettait tout le PC en veille et coupait le scan BLE) : LOIN = `LockWorkStation` uniquement ; hold alimentation scan en mode réel ; réveil sans commande MonitorPower.
+
+### Ajouté
+
+- Tests rejeu anti-faux-LOIN ; garde source anti-API veille ; `docs/test-verrouillage-sans-veille.md` + `tools/test-verrou-sans-sommeil.ps1` (manuel, ne pas lancer si présent).
+
 ## [1.2.5] / [1.2.3] - 2026-12-09
 
 ### Ajouté

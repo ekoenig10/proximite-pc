@@ -86,3 +86,19 @@ Note P0 : `SettingsStore.SetDataDirectoryOverride` pour `--data-dir` (isolation 
 | P1.9 MainWindow | `8bec088` | ViewModel état UI, `JournalUiService` / `UpdateUiService` / `SettingsUiService`, `ProximityRuntime`, `IBleAdvertisementSource` + `ReplayBleAdvertisementSource` (tests) ; `MainWindow` ~730 lignes (binding + dialogues) |
 
 Aucun remote, aucun push.
+
+## Anti-faux-LOIN + verrouillage sans veille (1.3.1)
+
+| Bloc | Commit | État |
+|------|--------|------|
+| B — Actions (Lock seul, hold scan, réveil) | (ci-dessous) | Fait — plus de MonitorPower ; PowerRequest System+Execution en mode réel ; tests source |
+| A — Moteur anti-faux-LOIN | (ci-dessous) | Fait — trou ≠ LOIN ; ≥6 / 4,5 s ; garde PROCHE 60 s ; retour 1 annonce ; rejeux |
+| Version / publish | (ci-dessous) | Exe **1.3.1** dans `windows/publish` ; Desktop non touché ; rien publié |
+
+### Build 1.3.1
+
+| Artefact | Version | SHA-256 | Notes |
+|----------|---------|---------|-------|
+| `windows/publish/ProximitePC.exe` | 1.3.1 | (voir version.json `exeSha256`) | backup `windows/publish-backup-1.3.0-*` ; **pas** touché `Desktop\ProximitePC.exe` |
+
+Preuve manuelle veille : `docs/test-verrouillage-sans-veille.md` + `tools/test-verrou-sans-sommeil.ps1` — **ne pas lancer** si l’utilisateur est présent.
