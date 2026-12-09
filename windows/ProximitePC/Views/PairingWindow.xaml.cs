@@ -35,6 +35,7 @@ public partial class PairingWindow : Window
             _timer.Stop();
             QrView.Source = null;
             HexText.Text = "";
+            Array.Clear(_key); // ne pas laisser la cle en clair dans le tas apres fermeture
         };
     }
 

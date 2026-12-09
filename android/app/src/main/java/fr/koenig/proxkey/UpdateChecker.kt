@@ -148,18 +148,40 @@ object UpdateChecker {
     private fun ouvrir(url: String): HttpURLConnection {
         val u = URL(url)
         if (u.protocol != "https") throw IllegalArgumentException("URL non sécurisée (https requis)")
+        // Ne pas suivre automatiquement : chaque saut doit rester en https (anti open-redirect → http).
         return (u.openConnection() as HttpURLConnection).apply {
             connectTimeout = TIMEOUT_CONNEXION_MS
             readTimeout = TIMEOUT_LECTURE_MS
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
             useCaches = false
             requestMethod = "GET"
             setRequestProperty("Accept", "application/json, application/octet-stream")
+            setRequestProperty("User-Agent", "ProximitePC/${BuildConfig.VERSION_NAME}")
         }
     }
 
+    /** Suit jusqu'à 5 redirections HTTPS uniquement. */
+    private fun ouvrirAvecRedirections(url: String): HttpURLConnection {
+        var current = url
+        repeat(5) {
+            val c = ouvrir(current)
+            val code = c.responseCode
+            if (code in 300..399) {
+                val next = c.getHeaderField("Location") ?: throw IllegalStateException("Redirection sans Location")
+                c.disconnect()
+                if (!next.startsWith("https://", ignoreCase = true))
+                    throw SecurityException("Redirection hors HTTPS refusée")
+                current = if (next.startsWith("https://", ignoreCase = true)) next
+                else throw SecurityException("Redirection invalide")
+            } else {
+                return c
+            }
+        }
+        throw IllegalStateException("Trop de redirections")
+    }
+
     private fun lireVersionJson(url: String): UpdateInfo {
-        val c = ouvrir(url)
+        val c = ouvrirAvecRedirections(url)
         try {
             if (c.responseCode != 200) throw IllegalStateException("Serveur : HTTP ${c.responseCode}")
             val octets = c.inputStream.use { lireBorne(it, TAILLE_MAX_JSON + 1) }
@@ -193,10 +215,8 @@ object UpdateChecker {
     }
 
     private fun telecharger(info: UpdateInfo, dest: File) {
-        val c = ouvrir(info.apkUrl)
+        val c = ouvrirAvecRedirections(info.apkUrl)
         try {
-            // Refuser une redirection hors https (défense en profondeur ; HttpURLConnection suit déjà https→https)
-            c.instanceFollowRedirects = true
             c.readTimeout = 30_000
             if (c.responseCode != 200) throw IllegalStateException("Téléchargement : HTTP ${c.responseCode}")
             val md = MessageDigest.getInstance("SHA-256")
