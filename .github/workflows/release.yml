@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+# versionCode dérivé du tag : vMAJOR.MINOR.PATCH -> MAJOR*10000 + MINOR*100 + PATCH
+# Exemple : v1.1.0 -> 10100, v1.2.3 -> 10203. Documenté aussi dans docs/publication.md.
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -29,18 +32,12 @@ jobs:
         env:
           PXK_KEYSTORE: ${{ github.workspace }}/android/keystore/proxkey-release.jks
           PXK_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          chmod +x gradlew || true
-          if [ -f ./build.sh ]; then
-            # build.sh attend toolchain locale ; en CI on utilise le wrapper si présent
-            true
-          fi
-          # Fallback Gradle wrapper / system
-          if [ -f ./gradlew ]; then
-            ./gradlew --no-daemon assembleRelease
-          else
-            gradle --no-daemon assembleRelease
-          fi
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
           mkdir -p sortie
           cp app/build/outputs/apk/release/app-release.apk sortie/ProximitePC.apk
           sha256sum sortie/ProximitePC.apk | awk '{print $1}' > sortie/ProximitePC.apk.sha256
@@ -79,14 +76,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
-      - name: version.json + rename
+      - name: version.json compact + rename
         run: |
-          SHA=$(cat apk/ProximitePC.apk.sha256)
+          set -euo pipefail
+          SHA=$(tr -d '[:space:]' < apk/ProximitePC.apk.sha256)
           mv apk/ProximitePC.apk ProximitePC.apk
           mv exe/ProximitePC.exe ProximitePC.exe
-          cat > version.json <<EOF
-          {"versionCode":2,"versionName":"${GITHUB_REF_NAME#v}","apkUrl":"https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/ProximitePC.apk","sha256":"${SHA}","notes":"Release ${GITHUB_REF_NAME}"}
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          # v1.1.0 -> 10100 ; v2.0.1 -> 20001
+          IFS=. read -r MA MI PA <<EOF
+          ${VER}
           EOF
+          MA=${MA:-0}; MI=${MI:-0}; PA=${PA:-0}
+          CODE=$((10#$MA * 10000 + 10#$MI * 100 + 10#$PA))
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/ProximitePC.apk"
+          printf '{"versionCode":%s,"versionName":"%s","apkUrl":"%s","sha256":"%s","notes":"Release %s"}\n' \
+            "$CODE" "$VER" "$APK_URL" "$SHA" "$TAG" > version.json
+          # une seule ligne, JSON compact
+          test "$(wc -l < version.json)" -eq 1
+          head -c 200 version.json; echo
       - uses: softprops/action-gh-release@v2
         with:
           files: |

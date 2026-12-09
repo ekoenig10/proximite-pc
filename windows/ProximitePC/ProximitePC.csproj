@@ -11,16 +11,22 @@
     <RootNamespace>ProximitePC</RootNamespace>
     <AssemblyName>ProximitePC</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <InformationalVersion>1.1.0</InformationalVersion>
     <Product>ProximitePC</Product>
     <Company>Enzo Koenig</Company>
     <Description>Detection de proximite BLE telephone / PC (verrouillage de session)</Description>
-    <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
+    <!-- WPF exige les cultures : ne jamais activer le mode invariant (FontCache / CultureInfo). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <!-- Publication : dotnet publish -c Release -r win-x64 (voir publier.ps1) -->
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Globalization.Invariant" Value="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.6.0" />

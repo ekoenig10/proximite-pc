@@ -22,6 +22,12 @@ Le dépôt `proximite-pc-depot` est initialisé en local sans remote.
 
 Ne jamais committer le keystore ni les `.pass`.
 
+## Schéma `versionCode` (CI)
+
+Tag `vMAJOR.MINOR.PATCH` → `versionCode = MAJOR×10000 + MINOR×100 + PATCH`.
+
+Exemples : `v1.1.0` → `10100`, `v1.2.3` → `10203`. Le `version.json` de release est **compact** (une seule ligne JSON).
+
 ## Après création du dépôt
 
 1. Remplir `GITHUB_OWNER` / `GITHUB_REPO` (Android `UpdateConfig` + Windows `UpdateConfig`)

@@ -7,7 +7,8 @@ namespace ProximitePC.Engine;
 /// <summary>Reglages utilisateur (seuils du moteur et options). Le mode reel n'est JAMAIS persiste.</summary>
 public sealed class ProximitySettings
 {
-    public const string DefaultApkUrl = "https://drive.google.com/file/d/1AzuQ4xwSd18XEdTmFEz-rCuk8JdvZ33v/view?usp=drivesdk";
+    public const string DefaultApkUrl = "https://drive.google.com/file/d/1U6iqGrziwp8c89uK5qDgCpxDsWTUSJsw/view?usp=drivesdk";
+    internal const string LegacyApkUrlV10 = "https://drive.google.com/file/d/1AzuQ4xwSd18XEdTmFEz-rCuk8JdvZ33v/view?usp=drivesdk";
 
     /// <summary>Quantile haut (estimation de la proximite : robuste aux creux dus au corps / a la main).</summary>
     public const double QuantileHaut = 0.75;
@@ -67,7 +68,12 @@ public static class SettingsStore
             if (!File.Exists(path)) return new ProximitySettings();
             var s = JsonSerializer.Deserialize<ProximitySettings>(File.ReadAllText(path), Options);
             if (s is null || s.Validate() is not null) return new ProximitySettings();
-            if (string.IsNullOrWhiteSpace(s.ApkUrl)) s.ApkUrl = ProximitySettings.DefaultApkUrl;
+            if (string.IsNullOrWhiteSpace(s.ApkUrl) ||
+                string.Equals(s.ApkUrl.Trim(), ProximitySettings.LegacyApkUrlV10, StringComparison.OrdinalIgnoreCase))
+            {
+                s.ApkUrl = ProximitySettings.DefaultApkUrl;
+                try { Save(s, path); } catch { /* reglages optionnels */ }
+            }
             return s;
         }
         catch
