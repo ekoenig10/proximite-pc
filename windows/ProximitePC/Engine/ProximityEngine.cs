@@ -42,8 +42,8 @@ public static class MonoClock
 }
 
 /// <summary>
-/// Moteur de proximite : Hampel + quantiles, retour PROCHE rapide (2 annonces &gt; entree en &lt; 2 s),
-/// confirmation LOIN ~4–5 s, jamais de LOIN « a 2 m » (seuils dBm a part).
+/// Moteur de proximite : Hampel + p75, retour PROCHE quasi immédiat (1–2 annonces ≥ entrée),
+/// confirmation LOIN avec couverture minimale (pas de LOIN sur trou de réception).
 /// Thread-safe.
 /// </summary>
 public sealed class ProximityEngine
@@ -51,7 +51,16 @@ public sealed class ProximityEngine
     public const double RetentionSec = 120.0;
     public const double RechercheSec = 5.0;
     public const double FastProcheWindowSec = 2.0;
-    public const int FastProcheMinCount = 2;
+    /// <summary>1re annonce authentifiée au-dessus de l'entrée suffit pour revenir PROCHE.</summary>
+    public const int FastProcheMinCount = 1;
+    /// <summary>Minimum d'échantillons authentifiés dans la fenêtre de décision LOIN.</summary>
+    public const int MinLoinSamples = 6;
+    /// <summary>Couverture temporelle minimale de la fenêtre LOIN.</summary>
+    public const double MinLoinCoverageSec = 4.5;
+    /// <summary>Un trou &gt; cette durée gèle / RAZ la confirmation LOIN (absence ≠ LOIN).</summary>
+    public const double MaxGapInWindowSec = 1.5;
+    /// <summary>Garde « PROCHE récent » : LOIN exige baisse franche + pente + couverture.</summary>
+    public const double RecentProcheGuardSec = 60.0;
 
     private readonly object _lock = new();
     private readonly List<(double T, double Rssi)> _samples = new();
@@ -62,6 +71,8 @@ public sealed class ProximityEngine
     private long _total;
     private Decision _decision = Decision.Hesitant;
     private double? _belowSince;
+    private double? _confirmNeeded;
+    private double? _lastProcheT;
 
     public ProximityEngine(ProximitySettings settings, double? startTime = null)
     {
@@ -89,6 +100,8 @@ public sealed class ProximityEngine
             _total = 0;
             _decision = Decision.Hesitant;
             _belowSince = null;
+            _confirmNeeded = null;
+            _lastProcheT = null;
         }
     }
 
@@ -112,7 +125,21 @@ public sealed class ProximityEngine
 
             double? silence = _lastT is null ? null : now - _lastT.Value;
             bool absent = _lastT is null || silence > s.PerduApresSec;
+            bool gapFreeze = silence is not null && silence.Value > MaxGapInWindowSec;
 
+            // Un trou de réception = absence de données, jamais LOIN : RAZ confirmation.
+            if (gapFreeze || absent)
+            {
+                _belowSince = null;
+                _confirmNeeded = null;
+                if (_decision == Decision.Loin)
+                    _decision = Decision.Hesitant;
+            }
+
+            // Marge pour que span (dernier−premier) puisse atteindre MinLoinCoverageSec
+            // malgré une grille d'annonces espacées (ex. 0,4 s).
+            double decisionWin = Math.Max(Math.Max(s.FenetreSec, s.ConfirmLoinSec), MinLoinCoverageSec)
+                + MaxGapInWindowSec;
             var wT = new List<double>();
             var wV = new List<double>();
             foreach (var (t, r) in _samples)
@@ -121,6 +148,17 @@ public sealed class ProximityEngine
                 {
                     wT.Add(t);
                     wV.Add(r);
+                }
+            }
+
+            var dT = new List<double>();
+            var dV = new List<double>();
+            foreach (var (t, r) in _samples)
+            {
+                if (now - t <= decisionWin && t <= now + 0.001)
+                {
+                    dT.Add(t);
+                    dV.Add(r);
                 }
             }
 
@@ -137,19 +175,24 @@ public sealed class ProximityEngine
                 }
                 if (hautVals.Count == 0) hautVals = wV;
 
+                // Estimation : p75 (jamais la moyenne).
                 haut = Stats.Quantile(hautVals, ProximitySettings.QuantileHaut);
+            }
 
-                // LOIN : fenêtre courte (≤ 2 s) pour ne pas diluer un départ dans d'anciennes mesures fortes.
-                double loinWin = Math.Min(2.0, s.FenetreSec);
-                var loinV = new List<double>();
-                foreach (var (t, r) in _samples)
-                    if (now - t <= loinWin && t <= now + 0.001) loinV.Add(r);
-                if (loinV.Count == 0) loinV = wV;
-                bas = Stats.Quantile(loinV, ProximitySettings.QuantileBas);
+            double? p75Loin = null;
+            if (!absent && dV.Count > 0)
+            {
+                var dFlags = HampelFilter.Outliers(dV);
+                var loinVals = new List<double>();
+                for (int i = 0; i < dV.Count; i++)
+                {
+                    if (!dFlags[i]) loinVals.Add(dV[i]);
+                }
+                if (loinVals.Count == 0) loinVals = dV;
+                // LOIN : médiane (jamais la moyenne). p75 servi pour la garde « PROCHE récent ».
+                bas = Stats.Median(loinVals);
+                p75Loin = Stats.Quantile(loinVals, ProximitySettings.QuantileHaut);
 
-                // Tendance : médiane récente (0–1,5 s) vs plateau antérieur (4–8 s),
-                // pour que la pente reste négative juste après une chute (avant que la
-                // fenêtre « before » ne se remplisse aussi de valeurs faibles).
                 var recent = new List<double>();
                 var before = new List<double>();
                 foreach (var (t, r) in _samples)
@@ -167,7 +210,6 @@ public sealed class ProximityEngine
             bool sousLoin = false;
             double elapsed = 0, needed = s.ConfirmLoinSec;
 
-            // Retour PROCHE rapide : ≥ 2 annonces authentifiées ≥ entrée en < 2 s.
             int fastProcheHits = 0;
             if (!absent)
             {
@@ -179,29 +221,56 @@ public sealed class ProximityEngine
             }
             bool fastProche = fastProcheHits >= FastProcheMinCount;
 
+            bool windowReliable = IsLoinWindowReliable(dT, now);
+            bool recentProche = _lastProcheT is not null && now - _lastProcheT.Value <= RecentProcheGuardSec;
+
             if (!recherche)
             {
-                sousLoin = absent || (bas is not null && bas.Value < s.Loin);
-                if (sousLoin && !fastProche)
+                // Absence / trou : jamais « sous LOIN ».
+                bool weakEnough = !absent && !gapFreeze && windowReliable
+                    && bas is not null && bas.Value < s.Loin;
+
+                // Démarrage confirmation (PROCHE récent) : médiane sous loin + pente.
+                // Clôture LOIN : p75 aussi sous loin (fenêtre pleine, pas un creux isolé).
+                bool startOk = weakEnough;
+                if (startOk && recentProche && _belowSince is null && !trendDown)
+                    startOk = false;
+
+                sousLoin = startOk && !fastProche;
+                if (sousLoin)
                 {
-                    _belowSince ??= now;
+                    if (_belowSince is null)
+                    {
+                        _belowSince = now;
+                        // Figée au démarrage : la pente ne doit pas rallonger une confirm déjà ouverte.
+                        double n = (!absent && trendDown && !recentProche) ? s.ConfirmTendanceSec : s.ConfirmLoinSec;
+                        if (recentProche) n = Math.Max(n, s.ConfirmLoinSec);
+                        _confirmNeeded = n;
+                    }
                     elapsed = now - _belowSince.Value;
-                    needed = (!absent && trendDown) ? s.ConfirmTendanceSec : s.ConfirmLoinSec;
-                    if (elapsed >= needed) _decision = Decision.Loin;
+                    needed = _confirmNeeded ?? s.ConfirmLoinSec;
+                    bool p75Ok = !recentProche || (p75Loin is not null && p75Loin.Value < s.Loin);
+                    if (elapsed >= needed && p75Ok) _decision = Decision.Loin;
                     else if (_decision == Decision.Proche) _decision = Decision.Hesitant;
                 }
                 else if (fastProche || (!absent && haut is not null && haut.Value >= s.EntreeProche))
                 {
                     _decision = Decision.Proche;
                     _belowSince = null;
+                    _confirmNeeded = null;
+                    _lastProcheT = now;
                 }
                 else
                 {
                     _belowSince = null;
+                    _confirmNeeded = null;
                     if (_decision == Decision.Proche && haut is not null && haut.Value < s.SortieProche)
                         _decision = Decision.Hesitant;
                 }
             }
+
+            if (_decision == Decision.Proche)
+                _lastProcheT = now;
 
             ProximityState etat = recherche ? ProximityState.Recherche
                 : absent ? ProximityState.Perdu
@@ -214,6 +283,8 @@ public sealed class ProximityEngine
 
             if (haut is not null && bas is not null)
                 _history.Add(new EstimatePoint(now, haut.Value, bas.Value));
+            else if (haut is not null)
+                _history.Add(new EstimatePoint(now, haut.Value, haut.Value));
 
             var all = new List<double>(_samples.Count);
             int in10 = 0;
@@ -240,12 +311,28 @@ public sealed class ProximityEngine
                 EcartType: all.Count > 1 ? Stats.StdDev(all) : null,
                 Echantillons: all.Count,
                 Total: _total,
-                SousLoin: sousLoin && !fastProche,
+                SousLoin: sousLoin,
                 ConfirmEcoule: elapsed,
                 ConfirmRequis: needed,
                 TendanceDescendante: trendDown,
                 HampelRejects: hampelRejects);
         }
+    }
+
+    private static bool IsLoinWindowReliable(List<double> timesAscOrAny, double now)
+    {
+        if (timesAscOrAny.Count < MinLoinSamples) return false;
+        var times = timesAscOrAny.OrderBy(t => t).ToList();
+        double span = times[^1] - times[0];
+        if (span + 1e-6 < MinLoinCoverageSec) return false;
+        // La fenêtre doit être « remplie » jusqu'à maintenant (pas seulement un cluster ancien).
+        if (now - times[^1] > MaxGapInWindowSec) return false;
+        for (int i = 1; i < times.Count; i++)
+        {
+            if (times[i] - times[i - 1] > MaxGapInWindowSec)
+                return false;
+        }
+        return true;
     }
 
     private void Prune(double now)

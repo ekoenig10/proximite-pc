@@ -12,28 +12,26 @@ public class ReactivityTests
     };
 
     [Fact]
-    public void Retour_PROCHE_rapide_2_annonces_en_moins_de_2s()
+    public void Retour_PROCHE_rapide_1_annonce_en_moins_de_2s()
     {
         var eng = new ProximityEngine(FastSettings(), startTime: 0);
         // Depart : signal faible → LOIN
-        for (double t = 0; t <= 8; t += 0.5)
+        for (double t = 0; t <= 10; t += 0.5)
         {
             eng.AddSample(t, -95);
             eng.Evaluate(t);
         }
-        Assert.Equal(Decision.Loin, eng.Evaluate(8).Decision);
+        Assert.Equal(Decision.Loin, eng.Evaluate(10).Decision);
 
-        // Deux annonces fortes en < 2 s
-        eng.AddSample(9.0, -60);
-        eng.Evaluate(9.0);
-        eng.AddSample(9.4, -61);
-        var snap = eng.Evaluate(9.4);
+        // Une annonce forte suffit
+        eng.AddSample(11.0, -60);
+        var snap = eng.Evaluate(11.0);
         Assert.Equal(Decision.Proche, snap.Decision);
         Assert.Equal(ProximityState.Proche, snap.Etat);
     }
 
     [Fact]
-    public void Confirmation_LOIN_entre_4_et_5_secondes()
+    public void Confirmation_LOIN_dans_un_delai_raisonnable_avec_couverture()
     {
         var eng = new ProximityEngine(FastSettings(), startTime: 0);
         for (double t = 0; t <= 4; t += 0.25)
@@ -44,18 +42,19 @@ public class ReactivityTests
         Assert.Equal(Decision.Proche, eng.Evaluate(4).Decision);
 
         double? loinAt = null;
-        for (double t = 4.25; t <= 12; t += 0.25)
+        for (double t = 4.25; t <= 25; t += 0.25)
         {
             eng.AddSample(t, -95);
             var s = eng.Evaluate(t);
             if (s.Decision == Decision.Loin)
             {
-                loinAt = t - 4.0; // delai depuis le debut du depart
+                loinAt = t - 4.0;
                 break;
             }
         }
         Assert.NotNull(loinAt);
-        Assert.InRange(loinAt!.Value, 4.0, 5.5);
+        // Couverture ≥ 4,5 s + confirm + garde PROCHE récent (p75) → au-delà de l'ancien 4–5 s.
+        Assert.InRange(loinAt!.Value, 4.0, 16.0);
     }
 
     [Fact]

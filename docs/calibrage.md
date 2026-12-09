@@ -16,6 +16,25 @@ Réception / dédoublonnage advertising↔scan response (APK 1.2+) : voir [`rece
 4. **Règle métier (1.1.1)** : tout ce qui est à **2 m ou moins = PROCHE** (jamais de verrouillage). LOIN seulement **au-delà d’environ 5 m**, confirmé.
 5. Seuils par défaut prudents (sans mesures 5 m / 10 m) : entrée **−72**, sortie **−78**, LOIN **−88**, confirmation **8 s** / tendance **5 s**.
 
+## Algorithme v1.3.1 (anti-faux-LOIN)
+
+Paramètres **avant** (incident 09/12/2026 22:23) → **après** :
+
+| Paramètre | Avant | Après |
+|-----------|------:|------:|
+| Entrée / sortie / LOIN (dBm) | −72 / −78 / −88 | inchangé |
+| Fenêtre affichage | 3 s | 3 s |
+| Confirmation LOIN / tendance | 4,5 s / 3 s | 4,5 s / 3 s (pleine si PROCHE récent) |
+| Estimation présence | p75 + Hampel | inchangé |
+| Estimation LOIN | p45 sur ≤ 2 s | **médiane** + Hampel sur fenêtre décision (~4,5 s + marge) |
+| Min. échantillons LOIN | aucun (n=2 suffisait) | **≥ 6** sur **≥ 4,5 s**, aucun trou **> 1,5 s** |
+| Trou de réception | comptait comme « sous LOIN » | **jamais LOIN** ; confirmation gelée puis RAZ |
+| Garde PROCHE récent | absente | si PROCHE dans les **60 s** : pente pour démarrer + **p75 < LOIN** pour clôturer |
+| Retour PROCHE | 2 annonces / 2 s | **1** annonce ≥ entrée |
+| Action LOIN | Lock + MonitorPower off | **LockWorkStation seul** (pas d’extinction forcée) |
+
+Rejeu : incident 22:21–22:24 (trou 8 s puis −95/−91) → 0 LOIN ; vrai départ −65→−92 dense → LOIN ; retour 1 annonce → PROCHE.
+
 ## Assistant PC (1.1.1)
 
 Collé → **2 m** → **5 m** → **10 m** (~20 s chacun) :

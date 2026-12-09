@@ -139,17 +139,14 @@ public class ReplayTests
     }
 
     [Fact]
-    public void Silence_donne_PERDU_puis_decision_LOIN_apres_confirmation()
+    public void Silence_donne_PERDU_jamais_decision_LOIN()
     {
         var assis = Assis(3);
         var ticks = Replay(t => t < 30 ? assis(t) : null, 70);
         double perdu = FirstTime(ticks, s => s.Etat == ProximityState.Perdu)!.Value;
         Assert.InRange(perdu, 30 + 8, 30 + 9.5);
-        // l'absence de signal compte comme faible : decision LOIN apres ConfirmLoinSec (affichage reste PERDU)
-        double? loin = FirstTime(ticks, s => s.Decision == Decision.Loin);
-        Assert.NotNull(loin);
-        Assert.True(loin >= perdu + 4.0);
-        Assert.True(loin <= perdu + 5.5);
+        // Un trou de réception = absence de données, jamais LOIN (pas de verrouillage).
+        Assert.DoesNotContain(ticks, x => x.Snap.Decision == Decision.Loin);
         Assert.Equal(ProximityState.Perdu, ticks[^1].Snap.Etat);
     }
 
