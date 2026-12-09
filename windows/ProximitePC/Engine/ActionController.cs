@@ -89,6 +89,30 @@ public sealed class ActionController
 
     public string? LastBlockReason { get; private set; }
 
+    /// <summary>Secondes de PROCHE stable accumulées (0 si hors PROCHE).</summary>
+    public double StableProcheElapsed(EngineSnapshot snap) =>
+        _procheSince is null ? 0 : Math.Max(0, snap.Now - _procheSince.Value);
+
+    /// <summary>Secondes restantes avant qu'un nouveau verrouillage soit autorisé (garde 2 min).</summary>
+    public double LockCooldownLeft(EngineSnapshot snap) =>
+        Math.Max(0, MinLockIntervalSec - (snap.Now - _lastLockT));
+
+    /// <summary>Ligne journal FSM même sans changement d'état (niveau détaillé).</summary>
+    public string DescribeFsmTick(EngineSnapshot snap, bool scannerError, bool authenticated)
+    {
+        double avantLoin = snap.SousLoin
+            ? Math.Max(0, snap.ConfirmRequis - snap.ConfirmEcoule)
+            : 0;
+        string? doute = LockBlockReason(snap, scannerError, authenticated);
+        return
+            $"etat={snap.Etat} decision={snap.Decision} raison={(doute ?? "ok")} " +
+            $"seuils_confirm={snap.ConfirmEcoule:0.0}/{snap.ConfirmRequis:0.0}s " +
+            $"temps_avant_loin={avantLoin:0.0}s " +
+            $"stable_proche={StableProcheElapsed(snap):0.0}/{StableProcheSec:0}s seenClose={_seenClose} " +
+            $"cooldown_verrou={LockCooldownLeft(snap):0.0}s " +
+            $"p75={Fmt(snap.Haut)} p45={Fmt(snap.Bas)} pente={Fmt(snap.Pente)} n={snap.AnnoncesFenetre}";
+    }
+
     public void SetRealMode(bool real)
     {
         if (real == RealMode) return;
@@ -211,7 +235,7 @@ public sealed class ActionController
     private void Safe(Action a)
     {
         try { a(); }
-        catch (Exception ex) { _log("erreur action systeme : " + ex.GetType().Name); }
+        catch (Exception ex) { _log("erreur action systeme : " + ex.GetType().FullName + " — " + ex.Message + Environment.NewLine + ex.StackTrace); }
     }
 
     private static string DescribeSnap(EngineSnapshot s) =>

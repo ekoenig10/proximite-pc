@@ -32,7 +32,8 @@ public sealed record EngineSnapshot(
     bool SousLoin,
     double ConfirmEcoule,
     double ConfirmRequis,
-    bool TendanceDescendante);
+    bool TendanceDescendante,
+    int HampelRejects = 0);
 
 /// <summary>Horloge monotone en secondes (independante de l'heure murale).</summary>
 public static class MonoClock
@@ -124,12 +125,16 @@ public sealed class ProximityEngine
             }
 
             double? haut = null, bas = null, pente = null;
+            int hampelRejects = 0;
             if (!absent && wV.Count > 0)
             {
                 var flags = HampelFilter.Outliers(wV);
                 var hautVals = new List<double>();
                 for (int i = 0; i < wV.Count; i++)
-                    if (!flags[i]) hautVals.Add(wV[i]);
+                {
+                    if (flags[i]) hampelRejects++;
+                    else hautVals.Add(wV[i]);
+                }
                 if (hautVals.Count == 0) hautVals = wV;
 
                 haut = Stats.Quantile(hautVals, ProximitySettings.QuantileHaut);
@@ -238,7 +243,8 @@ public sealed class ProximityEngine
                 SousLoin: sousLoin && !fastProche,
                 ConfirmEcoule: elapsed,
                 ConfirmRequis: needed,
-                TendanceDescendante: trendDown);
+                TendanceDescendante: trendDown,
+                HampelRejects: hampelRejects);
         }
     }
 

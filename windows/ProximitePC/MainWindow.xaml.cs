@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using ProximitePC.Ble;
 using ProximitePC.Engine;
 using ProximitePC.Views;
@@ -21,6 +22,7 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush GrayBrush = new(Color.FromRgb(0x8E, 0x98, 0xAD));
 
     private readonly Journal _journal = new();
+    private readonly DeviceAnon _deviceAnon = new();
     private readonly BleWatcher _ble = new();
     private readonly SignalSimulator _sim = new();
     private readonly AdvertisementDeduper _deduper = new();
@@ -28,6 +30,8 @@ public partial class MainWindow : Window
     private readonly object _authLock = new();
     private readonly List<string> _logLines = new();
     private readonly DispatcherTimer _timer;
+    private const int MaxUiLogLines = 2000;
+    private string _journalCategoryFilter = "";
 
     private ProximitySettings _settings;
     private ProximityEngine _engine;
@@ -106,12 +110,13 @@ public partial class MainWindow : Window
             || (themeToApply == UiThemeKind.System && ThemeApplier.IsSystemDark()));
         _engine = new ProximityEngine(_settings);
         _verifier = new PxkVerifier(DpapiKeyStore.Load());
-        _controller = new ActionController(new WindowsSystemActions(), msg => _journal.Write(msg));
+        _controller = new ActionController(new WindowsSystemActions(), msg => _journal.Write(LogLevel.Info, LogCategory.Fsm, msg));
         // Mode réel jamais restauré depuis le disque : toujours simulation au démarrage.
 
         _journal.LineWritten += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         _ble.Advertisement += OnAdvertisement;
         _ble.StatusChanged += OnScannerStatus;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         FillThresholdBoxes(_settings);
         GraphAutoScaleCheck.IsChecked = _settings.GraphAutoScale;
@@ -126,9 +131,10 @@ public partial class MainWindow : Window
         AutoStartCheck.IsChecked = AutoStart.IsEnabled();
         RefreshUpdateUi();
         UpdateModeBadge();
-        JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Debug ? 1 : 0;
+        JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Info ? 0 : 1;
+        JournalCategoryCombo.SelectedIndex = 0;
         if (_settings.Loin <= Calibrator.LoinPrudentMax && Math.Abs(_settings.Loin - (-88)) < 0.1)
-            _journal.Write("seuils prudents actifs : ≤ 2 m = PROCHE, LOIN au-delà ~5 m (entrée/sortie/loin = "
+            _journal.Info(LogCategory.Sys, "seuils prudents actifs : ≤ 2 m = PROCHE, LOIN au-delà ~5 m (entrée/sortie/loin = "
                            + $"{_settings.EntreeProche:0}/{_settings.SortieProche:0}/{_settings.Loin:0} dBm)");
 
         if (_captureForceDemo || args.Contains("--demo"))
@@ -137,14 +143,14 @@ public partial class MainWindow : Window
             SetDemo(true);
         }
 
-        _journal.Write($"ProximitePC {UpdateChecker.CurrentVersion} démarré - MODE SIMULATION (aucune action réelle) - clé d'appairage : " +
+        _journal.Info(LogCategory.Sys, $"ProximitePC {UpdateChecker.CurrentVersion} démarré - MODE SIMULATION (aucune action réelle) - clé d'appairage : " +
                        (_verifier.HasKey ? "présente" : "absente") +
-                       $" - journal={_settings.JournalLevel} dossier={_journal.DirectoryPath}");
-        _journal.Write($"réglages : entrée={_settings.EntreeProche:0} sortie={_settings.SortieProche:0} loin={_settings.Loin:0} " +
+                       $" - journal={LevelLabel(_settings.JournalLevel)} dossier={_journal.DirectoryPath}");
+        _journal.Info(LogCategory.Sys, $"réglages : entrée={_settings.EntreeProche:0} sortie={_settings.SortieProche:0} loin={_settings.Loin:0} " +
                        $"fenêtre={_settings.FenetreSec:0.##}s confirm={_settings.ConfirmLoinSec:0.##}/{_settings.ConfirmTendanceSec:0.##}s " +
                        $"perdu={_settings.PerduApresSec:0.##}s pente={_settings.PenteTendance:0.##}");
         if (_settings.FenetreSec > 3.5 || _settings.ConfirmLoinSec > 5.5)
-            _journal.Write("réactivité : fenetre/confirm chargées depuis reglages.json (" +
+            _journal.Info(LogCategory.Sys, "réactivité : fenetre/confirm chargées depuis reglages.json (" +
                            $"{_settings.FenetreSec:0}/{_settings.ConfirmLoinSec:0} s). « Valeurs par défaut » → 3/5 s.");
 
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(250) };
@@ -182,9 +188,30 @@ public partial class MainWindow : Window
     private void OnAdvertisement(BleAdvertisement a)
     {
         _devices[a.Address] = a.T;
-        if (a.Pxk is null || _demo) return;
+        string anon = _deviceAnon.Hash(a.Address);
+        long tMs = (long)(a.T * 1000);
+
+        if (_demo)
+        {
+            _journal.Detailed(LogCategory.Ble,
+                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=ignoré(démo) doublon=non");
+            return;
+        }
+
+        if (a.Pxk is null)
+        {
+            _journal.Detailed(LogCategory.Ble,
+                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=rejet(non-PXK1) doublon=non");
+            return;
+        }
+
         var v = _verifier;
-        if (!v.HasKey) return;
+        if (!v.HasKey)
+        {
+            _journal.Detailed(LogCategory.Ble,
+                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=rejet(sans-clé) doublon=non");
+            return;
+        }
 
         var status = v.Verify(a.Pxk);
         if (status == PxkStatus.Ok)
@@ -196,32 +223,33 @@ public partial class MainWindow : Window
             // Dedoublonnage : advertising + scan response d'un meme evenement (~< 40 ms,
             // meme keyId+compteur) ne reinjectent pas le RSSI dans les filtres / le taux.
             var dedup = _deduper.ConsiderPayload(a.Pxk, a.T);
-            if (dedup == DedupOutcome.DuplicateIgnored)
+            bool dup = dedup == DedupOutcome.DuplicateIgnored;
+            _journal.Detailed(LogCategory.Ble,
+                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur={v.LastCounter} keyId={v.LastKeyIdHex} " +
+                $"auth=ok doublon={(dup ? "oui" : "non")}" +
+                (a.IsScanResponse ? " scanRsp" : ""));
+            if (dup)
             {
                 if (_measureRateSec is not null) Interlocked.Increment(ref _measureDupCount);
-                _journal.Debug(
-                    $"annonce auth doublon ignoré rssi={a.Rssi} compteur={v.LastCounter} keyId={v.LastKeyIdHex}" +
-                    (a.IsScanResponse ? " scanRsp" : ""));
                 ScheduleUiRefresh();
                 return;
             }
 
             if (_measureRateSec is not null) Interlocked.Increment(ref _measureUniqueCount);
-            _journal.Debug(
-                $"annonce auth rssi={a.Rssi} compteur={v.LastCounter} keyId={v.LastKeyIdHex}" +
-                (a.IsScanResponse ? " scanRsp" : ""));
             AcceptSample(a.T, a.Rssi);
             ScheduleUiRefresh();
         }
         else if (status is PxkStatus.HorsFenetre or PxkStatus.Rejeu or PxkStatus.HmacInvalide or PxkStatus.AutreCle or PxkStatus.Format)
         {
-            _journal.Debug($"annonce rejetée : {v.LastRejectReason} compteur={v.LastCounter} keyId={v.LastKeyIdHex} rssi={a.Rssi}");
+            _journal.Detailed(LogCategory.Ble,
+                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur={v.LastCounter} keyId={v.LastKeyIdHex} " +
+                $"auth=rejet({v.LastRejectReason}) doublon=non");
             // limite le bruit info : au plus une ligne toutes les 30 s
             double now = a.T;
             if (now - _lastRejectLogT >= 30)
             {
                 _lastRejectLogT = now;
-                _journal.Write($"annonce PXK1 rejetée : {v.LastRejectReason} (total rejets : {v.Rejects})");
+                _journal.Info(LogCategory.Ble, $"annonce PXK1 rejetée : {v.LastRejectReason} (total rejets : {v.Rejects})");
             }
         }
     }
@@ -277,7 +305,8 @@ public partial class MainWindow : Window
         bool changed = ok != _scannerOk || message != _scannerMsg;
         _scannerOk = ok;
         _scannerMsg = message;
-        if (changed) _journal.Write(ok ? "scanner BLE : " + message : "erreur scanner BLE : " + message);
+        if (changed)
+            _journal.Info(LogCategory.Sys, ok ? "scanner BLE : " + message : "erreur scanner BLE / radio : " + message);
     }
 
     // ------------------------------------------------------------------ boucle
@@ -303,11 +332,21 @@ public partial class MainWindow : Window
         bool authenticated;
         lock (_authLock)
             authenticated = _demo || (_lastAuthT is not null && now - _lastAuthT.Value <= _settings.PerduApresSec);
-        _controller.Process(snap, scannerError: !_demo && !_scannerOk, authenticated: authenticated);
+        bool scannerError = !_demo && !_scannerOk;
+        _controller.Process(snap, scannerError: scannerError, authenticated: authenticated);
+
+        _journal.Detailed(LogCategory.Filtre,
+            $"t_ms={(long)(now * 1000)} p75={snap.Haut?.ToString("0.0") ?? "–"} p45={snap.Bas?.ToString("0.0") ?? "–"} " +
+            $"pente={snap.Pente?.ToString("0.0") ?? "–"} n={snap.AnnoncesFenetre} hampel_rejet={snap.HampelRejects} " +
+            $"rssi_brut={snap.Dernier?.ToString("0.0") ?? "–"} decision={snap.Decision}");
+        _journal.Detailed(LogCategory.Fsm, _controller.DescribeFsmTick(snap, scannerError, authenticated));
+        _journal.Detailed(LogCategory.Graph,
+            $"t_ms={(long)(now * 1000)} rssi_brut={snap.Dernier?.ToString("0.0") ?? "–"} " +
+            $"rssi_filtre={snap.Haut?.ToString("0.0") ?? "–"} decision={snap.Decision} etat={snap.Etat}");
 
         if (_lastLoggedEtat != snap.Etat)
         {
-            _journal.Write(
+            _journal.Info(LogCategory.Fsm,
                 $"état UI {_lastLoggedEtat?.ToString() ?? "–"} → {snap.Etat} · " +
                 $"p75={snap.Haut?.ToString("0.0") ?? "–"} p45={snap.Bas?.ToString("0.0") ?? "–"} " +
                 $"pente={snap.Pente?.ToString("0.0") ?? "–"} n={snap.AnnoncesFenetre} " +
@@ -317,7 +356,7 @@ public partial class MainWindow : Window
         if (now - _lastRateLogT >= 30)
         {
             _lastRateLogT = now;
-            _journal.Debug(
+            _journal.Detailed(LogCategory.Ble,
                 $"taux uniques={snap.AnnoncesParSec:0.00}/s échantillons={snap.Total} " +
                 $"auth_vus={_deduper.TotalSeen} uniques={_deduper.TotalUnique} doublons={_deduper.TotalDuplicates}");
         }
@@ -432,12 +471,14 @@ public partial class MainWindow : Window
         if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
     }
 
-    private void ThemeCombo_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    private void ThemeCombo_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded) return;
-        if (ThemeCombo.SelectedItem is not System.Windows.Controls.ComboBoxItem item) return;
+        if (ThemeCombo.SelectedItem is not ComboBoxItem item) return;
         var kind = ParseThemeTag(item.Tag as string);
+        var old = _settings.Theme;
         ApplyTheme(kind, persist: _captureThemeOverride is null);
+        _journal.Info(LogCategory.Ui, $"thème : {old} → {kind}");
     }
 
     private static UiThemeKind ParseThemeTag(string? tag) => tag switch
@@ -475,8 +516,33 @@ public partial class MainWindow : Window
     private void AppendLog(string line)
     {
         _logLines.Add(line);
-        while (_logLines.Count > 5) _logLines.RemoveAt(0);
-        LogText.Text = string.Join(Environment.NewLine, _logLines);
+        while (_logLines.Count > MaxUiLogLines) _logLines.RemoveAt(0);
+        RefreshLogView(scrollToEnd: JournalAutoscrollCheck.IsChecked == true);
+    }
+
+    private void RefreshLogView(bool scrollToEnd)
+    {
+        IEnumerable<string> lines = _logLines;
+        if (!string.IsNullOrEmpty(_journalCategoryFilter))
+            lines = _logLines.Where(l => l.Contains($"[{_journalCategoryFilter}]", StringComparison.OrdinalIgnoreCase));
+        LogText.Text = string.Join(Environment.NewLine, lines);
+        if (scrollToEnd)
+            LogScroll.ScrollToEnd();
+    }
+
+    private static string LevelLabel(LogLevel level) =>
+        level == LogLevel.Info ? "Info" : "Détaillé";
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        string msg = e.Mode switch
+        {
+            PowerModes.Suspend => "veille système (suspend)",
+            PowerModes.Resume => "reprise après veille",
+            PowerModes.StatusChange => "changement d'alimentation",
+            _ => "power=" + e.Mode,
+        };
+        _journal.Info(LogCategory.Sys, "alimentation / Bluetooth host : " + msg);
     }
 
     // ------------------------------------------------------------------ mode reel / demo
@@ -512,10 +578,12 @@ public partial class MainWindow : Window
                 return;
             }
             _controller.SetRealMode(true);
+            _journal.Info(LogCategory.Ui, "interrupteur mode : simulation → réel (confirmé)");
         }
         else
         {
             _controller.SetRealMode(false);
+            _journal.Info(LogCategory.Ui, "interrupteur mode : réel → simulation");
         }
         UpdateModeBadge();
     }
@@ -524,7 +592,8 @@ public partial class MainWindow : Window
     {
         bool real = _controller.RealMode;
         RealModeToggle.IsChecked = real;
-        RealModeToggle.Content = real ? "Mode réel" : "Simulation";
+        RealModeToggle.Content = "Mode réel (verrouille le PC)";
+        SimulationBadge.Visibility = real ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void DemoCheck_Click(object sender, RoutedEventArgs e) => SetDemo(DemoCheck.IsChecked == true);
@@ -542,13 +611,15 @@ public partial class MainWindow : Window
         _engine.Reset();
         _controller = RecreateController();
         _demoStart = MonoClock.Now;
-        _journal.Write(on ? "signal de démonstration ACTIVÉ (aucune annonce Bluetooth prise en compte)" : "signal de démonstration désactivé");
+        _journal.Info(LogCategory.Ui, on
+            ? "signal de démonstration ACTIVÉ (aucune annonce Bluetooth prise en compte)"
+            : "signal de démonstration désactivé");
     }
 
     private ActionController RecreateController()
     {
         _controller.Shutdown();
-        var c = new ActionController(new WindowsSystemActions(), msg => _journal.Write(msg));
+        var c = new ActionController(new WindowsSystemActions(), msg => _journal.Write(LogLevel.Info, LogCategory.Fsm, msg));
         return c;
     }
 
@@ -620,13 +691,17 @@ public partial class MainWindow : Window
 
     private void SetSettings(ProximitySettings s, string logText)
     {
+        var old = _settings;
         _settings = s;
         _engine.UpdateSettings(s);
         FillThresholdBoxes(s);
         try { SettingsStore.Save(s); }
-        catch (Exception ex) { _journal.Write("échec d'enregistrement des réglages : " + ex.GetType().Name); }
-        _journal.Write($"{logText} : entrée {s.EntreeProche:0.##}, sortie {s.SortieProche:0.##}, loin {s.Loin:0.##} dBm, " +
-                       $"confirm {s.ConfirmLoinSec:0.##}/{s.ConfirmTendanceSec:0.##} s, fenêtre {s.FenetreSec:0.##} s, perdu {s.PerduApresSec:0.##} s, pente {s.PenteTendance:0.##} dB/s");
+        catch (Exception ex) { _journal.Exception("échec d'enregistrement des réglages", ex); }
+        _journal.Info(LogCategory.Ui,
+            $"{logText} : entrée {old.EntreeProche:0.##}→{s.EntreeProche:0.##}, sortie {old.SortieProche:0.##}→{s.SortieProche:0.##}, " +
+            $"loin {old.Loin:0.##}→{s.Loin:0.##} dBm, confirm {old.ConfirmLoinSec:0.##}→{s.ConfirmLoinSec:0.##}/" +
+            $"{old.ConfirmTendanceSec:0.##}→{s.ConfirmTendanceSec:0.##} s, fenêtre {old.FenetreSec:0.##}→{s.FenetreSec:0.##} s, " +
+            $"perdu {old.PerduApresSec:0.##}→{s.PerduApresSec:0.##} s, pente {old.PenteTendance:0.##}→{s.PenteTendance:0.##} dB/s");
     }
 
     private void ShowThresholdMsg(string? msg)
@@ -655,8 +730,9 @@ public partial class MainWindow : Window
         _controller.Suspended = true; // aucune action pendant l'assistant (2 m = LOIN)
         var feed = new SampleFeed();
         _calFeed = feed;
-        _journal.Write("assistant de calibrage ouvert (actions suspendues)");
-        var win = new CalibrationWindow(_settings.Clone(), feed) { Owner = this };
+        _journal.Info(LogCategory.Ui, "assistant de calibrage ouvert (actions suspendues)");
+        var win = new CalibrationWindow(_settings.Clone(), feed,
+            msg => _journal.Info(LogCategory.Ui, msg)) { Owner = this };
         bool? ok = win.ShowDialog();
         _calFeed = null;
         _controller.Suspended = false;
@@ -671,7 +747,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            _journal.Write("assistant de calibrage fermé sans application");
+            _journal.Info(LogCategory.Ui, "assistant de calibrage fermé sans application");
         }
     }
 
@@ -713,7 +789,8 @@ public partial class MainWindow : Window
         _engine.Reset();
         lock (_authLock) _lastAuthT = null;
         RefreshKeyStatus();
-        _journal.Write("nouvelle clé d'appairage générée et enregistrée (DPAPI) ; QR affiché");
+        string keyId = Convert.ToHexString(PxkVerifier.ComputeKeyId(key)).ToLowerInvariant();
+        _journal.Info(LogCategory.Ui, $"nouvelle clé d'appairage générée et enregistrée (DPAPI) ; clé présente keyId={keyId} ; QR affiché");
 
         var win = new PairingWindow(key, () =>
         {
@@ -721,7 +798,7 @@ public partial class MainWindow : Window
         }) { Owner = this };
         win.ShowDialog();
         Array.Clear(key);
-        _journal.Write("fenêtre d'appairage fermée (QR masqué)");
+        _journal.Info(LogCategory.Ui, "fenêtre d'appairage fermée (QR masqué) ; clé présente");
     }
 
     private void RefreshUpdateUi()
@@ -848,11 +925,12 @@ public partial class MainWindow : Window
         try
         {
             AutoStart.Set(want);
-            _journal.Write(want ? "démarrage automatique activé (HKCU\\Run)" : "démarrage automatique désactivé");
+            _journal.Info(LogCategory.Ui, want ? "démarrage automatique activé (HKCU\\Run)" : "démarrage automatique désactivé");
         }
         catch (Exception ex)
         {
             AutoStartCheck.IsChecked = AutoStart.IsEnabled();
+            _journal.Exception("démarrage automatique", ex);
             MessageBox.Show(this, "Impossible de modifier le démarrage automatique : " + ex.Message, "ProximitePC",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -922,25 +1000,65 @@ public partial class MainWindow : Window
         try
         {
             var path = _journal.ExportCsv();
-            _journal.Write("export CSV : " + Path.GetFileName(path));
-            MessageBox.Show(this, "CSV exporté :\n" + path, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
+            _journal.Info(LogCategory.Ui, "export CSV journal : " + Path.GetFileName(path));
+            MessageBox.Show(this, "CSV journal exporté :\n" + path, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
+            _journal.Exception("export CSV journal", ex);
             MessageBox.Show(this, "Export impossible : " + ex.Message, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
-    private void JournalLevel_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    private void ExportGraphCsv_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            double now = MonoClock.Now;
+            var raw = _engine.GetSeries(now, _graphSpan + 1);
+            var hist = _engine.GetHistory(now, _graphSpan + 1);
+            var decision = _lastSnap?.Decision ?? _engine.CurrentDecision;
+            var path = Path.Combine(_journal.DirectoryPath,
+                $"graphe-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+            Journal.ExportGraphCsv(path, now, raw, hist, decision);
+            foreach (var p in raw)
+            {
+                _journal.Detailed(LogCategory.Graph,
+                    $"export t_ms={(long)(p.T * 1000)} rssi_brut={p.Rssi:0.0} outlier={(p.Outlier ? "oui" : "non")} decision={decision}");
+            }
+            _journal.Info(LogCategory.Ui, "export CSV graphe : " + Path.GetFileName(path) + $" ({raw.Length} points)");
+            MessageBox.Show(this, "CSV graphe exporté :\n" + path, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            _journal.Exception("export CSV graphe", ex);
+            MessageBox.Show(this, "Export graphe impossible : " + ex.Message, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void JournalLevel_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded) return;
-        var level = JournalLevelCombo.SelectedIndex == 1 ? LogLevel.Debug : LogLevel.Info;
+        var old = _settings.JournalLevel;
+        var level = JournalLevelCombo.SelectedIndex == 0 ? LogLevel.Info : LogLevel.Detailed;
         _journal.MinimumLevel = level;
         var s = _settings.Clone();
         s.JournalLevel = level;
         _settings = s;
         try { SettingsStore.Save(s); } catch { /* optionnel */ }
-        _journal.Write($"niveau de journal : {level}");
+        _journal.Info(LogCategory.Ui, $"niveau de journal : {LevelLabel(old)} → {LevelLabel(level)}");
+    }
+
+    private void JournalCategory_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (JournalCategoryCombo.SelectedItem is ComboBoxItem item)
+            _journalCategoryFilter = item.Tag as string ?? "";
+        else
+            _journalCategoryFilter = "";
+        RefreshLogView(scrollToEnd: JournalAutoscrollCheck.IsChecked == true);
+        _journal.Info(LogCategory.Ui, "filtre catégorie journal : " +
+            (string.IsNullOrEmpty(_journalCategoryFilter) ? "toutes" : _journalCategoryFilter));
     }
 
     // ------------------------------------------------------------------ capture (verification visuelle)
@@ -972,8 +1090,11 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _timer.Stop();
+        try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { /* optionnel */ }
         _ble.Dispose();
         _controller.Shutdown();
-        _journal.Write("ProximitePC arrêté");
+        _journal.Info(LogCategory.Sys, "ProximitePC arrêté");
+        _journal.Flush(TimeSpan.FromSeconds(2));
+        _journal.Dispose();
     }
 }

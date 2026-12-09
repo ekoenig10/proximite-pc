@@ -24,6 +24,7 @@ public partial class CalibrationWindow : Window
 
     private readonly ProximitySettings _current;
     private readonly SampleFeed _feed;
+    private readonly Action<string>? _log;
     private readonly Dictionary<CalibrationStep, List<double>> _samples = new();
     private readonly List<double> _live = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -34,12 +35,13 @@ public partial class CalibrationWindow : Window
 
     public CalibrationResult? Result { get; private set; }
 
-    public CalibrationWindow(ProximitySettings current, SampleFeed feed)
+    public CalibrationWindow(ProximitySettings current, SampleFeed feed, Action<string>? log = null)
     {
         InitializeComponent();
         WindowHelper.ApplyDarkTitleBar(this);
         _current = current;
         _feed = feed;
+        _log = log;
         _feed.Sample += OnSample;
         _timer.Tick += (_, _) => OnTick();
         Closed += (_, _) =>
@@ -64,6 +66,7 @@ public partial class CalibrationWindow : Window
         StartButton.IsEnabled = true;
         _live.Clear();
         DrawLive();
+        _log?.Invoke($"calibrage étape {_step + 1}/4 prête : {Calibrator.StepTitle(Step)}");
     }
 
     private void Start_Click(object sender, RoutedEventArgs e)
@@ -75,6 +78,7 @@ public partial class CalibrationWindow : Window
         _live.Clear();
         StartButton.IsEnabled = false;
         _timer.Start();
+        _log?.Invoke($"calibrage étape {_step + 1}/4 démarrée : {Calibrator.StepTitle(Step)}");
     }
 
     private void OnSample(double rssi)
@@ -113,6 +117,18 @@ public partial class CalibrationWindow : Window
         _running = false;
         _measuring = false;
         _timer.Stop();
+        var list = _samples.GetValueOrDefault(Step) ?? new List<double>();
+        string med = "–", min = "–", max = "–";
+        if (list.Count > 0)
+        {
+            var ordered = list.OrderBy(x => x).ToList();
+            med = ordered[ordered.Count / 2].ToString("0.0");
+            min = ordered[0].ToString("0.0");
+            max = ordered[^1].ToString("0.0");
+        }
+        _log?.Invoke(
+            $"calibrage étape {_step + 1}/4 terminée : {Calibrator.StepTitle(Step)} " +
+            $"n={list.Count} median={med} min={min} max={max}");
         if (_step < 3)
         {
             _step++;

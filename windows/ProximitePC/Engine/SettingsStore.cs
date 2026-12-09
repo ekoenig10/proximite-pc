@@ -36,8 +36,8 @@ public sealed class ProximitySettings
 
     public UiThemeKind Theme { get; set; } = UiThemeKind.Dark;
 
-    /// <summary>Niveau de journal : Info (défaut) ou Debug (annonces détaillées).</summary>
-    public LogLevel JournalLevel { get; set; } = LogLevel.Info;
+    /// <summary>Niveau de journal : Info ou Détaillé (défaut 1.2.3 — forensic complet).</summary>
+    public LogLevel JournalLevel { get; set; } = LogLevel.Detailed;
 
     /// <summary>Surcharge utilisateur du propriétaire GitHub (vide = constante UpdateConfig).</summary>
     public string GithubOwner { get; set; } = "";
