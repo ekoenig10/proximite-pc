@@ -5,13 +5,19 @@ using Windows.Storage.Streams;
 namespace ProximitePC.Ble;
 
 /// <summary>Une annonce recue. <see cref="Pxk"/> est renseigne si elle contient des donnees constructeur 0xFFFF.</summary>
-public readonly record struct BleAdvertisement(ulong Address, short Rssi, byte[]? Pxk, double T);
+public readonly record struct BleAdvertisement(
+    ulong Address,
+    short Rssi,
+    byte[]? Pxk,
+    double T,
+    bool IsScanResponse = false);
 
 /// <summary>
 /// Enveloppe de BluetoothLEAdvertisementWatcher :
-/// ScanningMode Active, SamplingInterval = 0 (toutes les annonces), AllowExtendedAdvertisements,
-/// aucun dedoublonnage applicatif. Redemarre automatiquement apres une erreur.
-/// Les evenements sont leves sur un thread du pool.
+/// ScanningMode Active, SamplingInterval = 0 (toutes les annonces), AllowExtendedAdvertisements.
+/// Pas de dedoublonnage ici : le filtre (keyId, compteur, ~40 ms) vit dans
+/// <see cref="Engine.AdvertisementDeduper"/> apres authentification.
+/// Redemarre automatiquement apres une erreur. Evenements sur un thread du pool.
 /// </summary>
 public sealed class BleWatcher : IDisposable
 {
@@ -140,8 +146,15 @@ public sealed class BleWatcher : IDisposable
                 TotalPxkPayloads++;
                 break;
             }
-            Advertisement?.Invoke(new BleAdvertisement(args.BluetoothAddress, args.RawSignalStrengthInDBm, pxk,
-                Engine.MonoClock.Now));
+            bool scanRsp = false;
+            try { scanRsp = args.IsScanResponse; }
+            catch { /* API absente sur builds anciennes */ }
+            Advertisement?.Invoke(new BleAdvertisement(
+                args.BluetoothAddress,
+                args.RawSignalStrengthInDBm,
+                pxk,
+                Engine.MonoClock.Now,
+                scanRsp));
         }
         catch
         {

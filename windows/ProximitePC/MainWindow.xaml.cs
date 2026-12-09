@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly Journal _journal = new();
     private readonly BleWatcher _ble = new();
     private readonly SignalSimulator _sim = new();
+    private readonly AdvertisementDeduper _deduper = new();
     private readonly ConcurrentDictionary<ulong, double> _devices = new();
     private readonly object _authLock = new();
     private readonly List<string> _logLines = new();
@@ -53,6 +54,8 @@ public partial class MainWindow : Window
     private double? _measureRateSec;
     private string? _measureOutPath;
     private long _measureAuthCount;
+    private long _measureUniqueCount;
+    private long _measureDupCount;
     private double _measureStartT = double.NaN;
     private bool _uiRefreshPending;
 
@@ -181,10 +184,22 @@ public partial class MainWindow : Window
         var status = v.Verify(a.Pxk);
         if (status == PxkStatus.Ok)
         {
+            // Toute annonce authentifiée compte pour « signal vu » (PERDU / silence / garde-fous).
             lock (_authLock) _lastAuthT = a.T;
             if (_measureRateSec is not null) Interlocked.Increment(ref _measureAuthCount);
+
+            // Dedoublonnage : advertising + scan response d'un meme evenement (~< 40 ms,
+            // meme keyId+compteur) ne reinjectent pas le RSSI dans les filtres / le taux.
+            var dedup = _deduper.ConsiderPayload(a.Pxk, a.T);
+            if (dedup == DedupOutcome.DuplicateIgnored)
+            {
+                if (_measureRateSec is not null) Interlocked.Increment(ref _measureDupCount);
+                ScheduleUiRefresh();
+                return;
+            }
+
+            if (_measureRateSec is not null) Interlocked.Increment(ref _measureUniqueCount);
             AcceptSample(a.T, a.Rssi);
-            // Rafraîchir l'UI à chaque annonce authentifiée (pas seulement au timer).
             ScheduleUiRefresh();
         }
         else if (status is PxkStatus.HorsFenetre or PxkStatus.Rejeu or PxkStatus.HmacInvalide)
@@ -222,10 +237,15 @@ public partial class MainWindow : Window
         double elapsed = MonoClock.Now - _measureStartT;
         if (elapsed < 0.5) elapsed = _measureRateSec ?? 1;
         double authPerSec = _measureAuthCount / elapsed;
+        double uniquePerSec = _measureUniqueCount / elapsed;
+        double dupPerSec = _measureDupCount / elapsed;
         double rawPerSec = _ble.TotalReceived / elapsed;
         double pxkPerSec = _ble.TotalPxkPayloads / elapsed;
         string line =
             $"mesure annonces/s : authentifiees={authPerSec:0.00}/s (n={_measureAuthCount}) ; " +
+            $"uniques={uniquePerSec:0.00}/s (n={_measureUniqueCount}) ; " +
+            $"doublons_ignores={dupPerSec:0.00}/s (n={_measureDupCount}, gap={AdvertisementDeduper.GapMs:0} ms) ; " +
+            $"filtres_echantillons={_engine.Evaluate(MonoClock.Now).Total} ; " +
             $"payloads 0xFFFF={pxkPerSec:0.00}/s (n={_ble.TotalPxkPayloads}) ; " +
             $"annonces BLE brutes={rawPerSec:0.00}/s (n={_ble.TotalReceived}) ; duree={elapsed:0.0}s";
         _journal.Write(line);

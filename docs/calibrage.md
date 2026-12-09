@@ -1,5 +1,7 @@
 # Calibrage RSSI
 
+Réception / dédoublonnage advertising↔scan response (APK 1.2+) : voir [`reception.md`](reception.md).
+
 ## Contexte radio (littérature)
 
 - Les canaux d’annonce BLE 37/38/39 n’ont pas le même path-loss ni le même bruit ; le corps atténue fortement (shadowing unilatéral).
