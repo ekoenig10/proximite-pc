@@ -1,1 +1,1 @@
-{"versionCode":10204,"versionName":"1.2.4","apkUrl":"https://github.com/OWNER/proximite-pc/releases/latest/download/ProximitePC.apk","sha256":"PLACEHOLDER_REMPLACE_APRES_BUILD","notes":"Modèle local — remplacer OWNER et sha256 après build ; la CI écrit le fichier définitif."}
+{"versionCode":10204,"versionName":"1.2.4","apkUrl":"https://github.com/OWNER/proximite-pc/releases/latest/download/ProximitePC.apk","sha256":"007ad75380c366acd6d9d31b9221b85f6ea39e2aac6667dfdd3912a228c4ca58","notes":"Modèle local — remplacer OWNER à la publication ; sha256 = APK 1.2.4 locale."}

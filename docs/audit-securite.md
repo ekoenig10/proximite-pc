@@ -67,7 +67,7 @@
 ## Tests ajoutés / rejoués
 
 - `AdvertisementDeduperTests`, `JournalTests` (absence de clé/HMAC), `SecurityTests` (hôtes MAJ, refus hors GitHub), tests PXK (`FixedTimeEquals`).
-- Total : tests .NET verts (rejouer `dotnet test` après chaque bloc).
+- Total : **78** tests .NET verts (`dotnet test` Release, 2026-12-09).
 
 ## Couverture
 

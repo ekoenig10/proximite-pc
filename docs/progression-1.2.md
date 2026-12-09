@@ -23,8 +23,19 @@
 
 | Artefact | Version | SHA-256 | Notes |
 |----------|---------|---------|-------|
-| `windows/publish/ProximitePC.exe` | 1.2.1 | `4E91EE5A4A64ACBC92E4E0CA3CB64586D140832FDA55E2CE6D9DDB2EBBD6C817` | Publish local ; backup `windows/publish-backup-1.2.0-*` ; **pas** touché `Desktop\ProximitePC.exe` |
-| `android/sortie/ProximitePC-1.2.3.apk` | 1.2.3 / code 10203 | `4E2490A5F1CD223A6EA694F655622D09CA239A72140EEDD91E5D92020376DBE6` | Signé emby-prod, cert SHA-256 `14798e5c…c57e` (identique) ; **rien envoyé en ligne** |
+| `windows/publish/ProximitePC.exe` | 1.2.1 | `4E91EE5A4A64ACBC92E4E0CA3CB64586D140832FDA55E2CE6D9DDB2EBBD6C817` | Publish local design ; backup `windows/publish-backup-1.2.0-*` |
+| `windows/publish/ProximitePC.exe` | 1.2.2 | `17F855D7B577D6B01617088D746914B0871F25E64BC4667F9ECBB5FF861D4260` | Releases seules ; backup `windows/publish-backup-1.2.1-*` ; **pas** touché `Desktop\ProximitePC.exe` |
+| `android/sortie/ProximitePC-1.2.3.apk` | 1.2.3 / code 10203 | `4E2490A5F1CD223A6EA694F655622D09CA239A72140EEDD91E5D92020376DBE6` | Design icônes ; cert `14798e5c…c57e` |
+| `android/sortie/ProximitePC-1.2.4.apk` | 1.2.4 / code 10204 | `007AD75380C366ACD6D9D31B9221B85F6EA39E2AAC6667DFDD3912A228C4CA58` | Signé emby-prod, même cert `14798e5c…c57e` ; **rien envoyé en ligne** |
+
+### Sans source tierce (GitHub Releases uniquement)
+
+| Bloc | Commit | État |
+|------|--------|------|
+| Exe 1.2.2 | `9c61c14` | Fait — ApkUrl / MAJ / allowlist hôtes |
+| Android 1.2.4 | `f7f283c` (+ fix inputStream) | Fait — allowlist + message compte |
+| Docs / version.json | `7986a24` | Fait — grep drive vide |
+| Builds locaux | (journal) | Exe + APK SHA ci-dessus ; Desktop exe intact |
 
 ### Captures (`C:\Users\e.koenig\Desktop\Outils\ble-proximite\captures-design`)
 
