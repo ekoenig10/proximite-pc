@@ -16,7 +16,8 @@
 | P1 — Palette / typo | `820e3c5` | Fait — tokens Fluent, Segoe UI Variable, AA |
 | P2 — Densité / forme | `4df3431` | Fait — deux panneaux + filets |
 | Icônes / logo | `50d39df` | Fait — glyphe cadenas+onde #1E3A5F, adaptive Android, APK 1.2.3 |
-| Polish countdown PERDU | *(à committer)* | `StLockCountdown` reste « – » en PERDU/RECHERCHE |
+| Polish countdown PERDU | `e151b47` | `StLockCountdown` reste « – » en PERDU/RECHERCHE |
+| SHA APK 1.2.3 | `b84901f` | Hash local noté, rien publié |
 
 ### Build
 
