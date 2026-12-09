@@ -101,6 +101,7 @@ data class UpdateInfo(
     val apkUrl: String,
     val sha256: String,
     val notes: String,
+    val minisigUrl: String,
 )
 
 sealed class UpdateResult {
@@ -205,21 +206,56 @@ object UpdateChecker {
 
     private fun lireVersionJson(url: String): UpdateInfo {
         val c = ouvrirAvecRedirections(url)
+        val octets: ByteArray
         try {
             if (c.responseCode != 200) throw IllegalStateException("Serveur : HTTP ${c.responseCode}")
-            val octets = c.inputStream.use { lireBorne(it, TAILLE_MAX_JSON + 1) }
+            octets = c.inputStream.use { lireBorne(it, TAILLE_MAX_JSON + 1) }
             if (octets.size > TAILLE_MAX_JSON) throw IllegalStateException("version.json trop volumineux")
-            val j = JSONObject(String(octets, Charsets.UTF_8))
-            val info = UpdateInfo(
-                versionCode = j.getInt("versionCode"),
-                versionName = j.optString("versionName", ""),
-                apkUrl = j.getString("apkUrl"),
-                sha256 = j.getString("sha256").trim().lowercase(),
-                notes = j.optString("notes", ""),
-            )
-            if (!Regex("[0-9a-f]{64}").matches(info.sha256)) throw IllegalStateException("sha256 invalide dans version.json")
-            if (!UpdateConfig.urlAutorisee(info.apkUrl)) throw IllegalStateException("apkUrl hors hôtes GitHub autorisés")
-            return info
+        } finally {
+            c.disconnect()
+        }
+
+        val minisigUrl = if (url.contains("?")) {
+            throw IllegalStateException("URL version.json avec query non supportée pour .minisig")
+        } else {
+            "$url.minisig"
+        }
+        val minisigText = telechargerTexte(minisigUrl, 16 * 1024)
+        val j = JSONObject(String(octets, Charsets.UTF_8))
+        val versionName = j.optString("versionName", "")
+        if (versionName.isBlank()) throw IllegalStateException("versionName manquant")
+        Minisign.verify(
+            data = octets,
+            minisigText = minisigText,
+            publicKeyBase64 = MinisignKeys.PUBLIC_KEY_BASE64,
+            expectedFileName = "version.json",
+            expectedVersion = versionName,
+        )
+        val apkUrl = j.getString("apkUrl")
+        val info = UpdateInfo(
+            versionCode = j.getInt("versionCode"),
+            versionName = versionName,
+            apkUrl = apkUrl,
+            sha256 = j.getString("sha256").trim().lowercase(),
+            notes = j.optString("notes", ""),
+            minisigUrl = j.optString("minisigUrl", "").ifBlank {
+                if (apkUrl.endsWith(".apk", ignoreCase = true)) "$apkUrl.minisig"
+                else throw IllegalStateException("minisigUrl manquant pour l'APK")
+            },
+        )
+        if (!Regex("[0-9a-f]{64}").matches(info.sha256)) throw IllegalStateException("sha256 invalide dans version.json")
+        if (!UpdateConfig.urlAutorisee(info.apkUrl)) throw IllegalStateException("apkUrl hors hôtes GitHub autorisés")
+        if (!UpdateConfig.urlAutorisee(info.minisigUrl)) throw IllegalStateException("minisigUrl hors hôtes GitHub autorisés")
+        return info
+    }
+
+    private fun telechargerTexte(url: String, max: Int): String {
+        val c = ouvrirAvecRedirections(url)
+        try {
+            if (c.responseCode != 200) throw IllegalStateException("Signature : HTTP ${c.responseCode}")
+            val octets = c.inputStream.use { lireBorne(it, max + 1) }
+            if (octets.size > max) throw IllegalStateException("Fichier signature trop volumineux")
+            return String(octets, Charsets.UTF_8)
         } finally {
             c.disconnect()
         }
@@ -265,6 +301,20 @@ object UpdateChecker {
             }
         } finally {
             c.disconnect()
+        }
+
+        val minisigText = telechargerTexte(info.minisigUrl, 16 * 1024)
+        try {
+            Minisign.verify(
+                data = dest.readBytes(),
+                minisigText = minisigText,
+                publicKeyBase64 = MinisignKeys.PUBLIC_KEY_BASE64,
+                expectedFileName = "ProximitePC.apk",
+                expectedVersion = info.versionName,
+            )
+        } catch (e: Exception) {
+            dest.delete()
+            throw SecurityException("Signature minisign invalide : installation refusée (${e.message})")
         }
     }
 

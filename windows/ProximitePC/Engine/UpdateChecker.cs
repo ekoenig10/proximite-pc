@@ -14,12 +14,14 @@ public sealed record UpdateInfo(
     string? ReleaseUrl,
     string? DownloadUrl,
     string? Notes,
-    string? ExpectedSha256 = null);
+    string? ExpectedSha256 = null,
+    string? MinisigUrl = null);
 
 /// <summary>
-/// Verifie la derniere release GitHub (HTTPS uniquement, hôtes autorisés, action utilisateur).
-/// N'installe RIEN automatiquement : propose d'ouvrir le telechargement.
-/// Si un asset .sha256 est present, le hash est expose pour verification manuelle / future.
+/// Vérifie la dernière release GitHub (HTTPS uniquement, hôtes autorisés, action utilisateur).
+/// N'installe RIEN automatiquement : propose d'ouvrir le téléchargement.
+/// Toute mise à jour téléchargée exige une signature minisign valide (commentaire = fichier + version) ;
+/// le SHA-256 reste un contrôle complémentaire.
 /// </summary>
 public static class UpdateChecker
 {
@@ -55,6 +57,7 @@ public static class UpdateChecker
         string? notes = root.TryGetProperty("body", out var b) ? b.GetString() : null;
         string? exe = null;
         string? sha = null;
+        string? minisig = null;
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var a in assets.EnumerateArray())
@@ -66,20 +69,33 @@ public static class UpdateChecker
                     exe = dl;
                 if (name.Equals("ProximitePC.exe.sha256", StringComparison.OrdinalIgnoreCase) ||
                     name.EndsWith(".exe.sha256", StringComparison.OrdinalIgnoreCase))
-                    sha = dl; // URL du fichier hash — le contenu sera lu a part si besoin
+                    sha = dl;
+                if (name.Equals("ProximitePC.exe.minisig", StringComparison.OrdinalIgnoreCase) ||
+                    name.EndsWith(".exe.minisig", StringComparison.OrdinalIgnoreCase))
+                    minisig = dl;
             }
         }
         bool newer = TryVersion(tag, out var latest) && TryVersion(current, out var cur) && latest > cur;
-        return new UpdateInfo(newer, current, tag.TrimStart('v', 'V'), page, exe, notes, ExpectedSha256: sha);
+        return new UpdateInfo(newer, current, tag.TrimStart('v', 'V'), page, exe, notes,
+            ExpectedSha256: sha, MinisigUrl: minisig);
     }
 
-    /// <summary>Telecharge un fichier HTTPS (hôtes GitHub), borne la taille, verifie le SHA-256 si fourni (64 hex).</summary>
+    /// <summary>
+    /// Télécharge un fichier HTTPS (hôtes GitHub), borne la taille, exige .minisig valide,
+    /// vérifie le SHA-256 si fourni (64 hex).
+    /// </summary>
     public static async Task DownloadAndVerifyAsync(
         string httpsUrl,
         string destPath,
         string? expectedSha256Hex,
+        string minisigUrl,
+        string expectedFileName,
+        string expectedVersion,
         CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(minisigUrl))
+            throw new SecurityException("Signature minisign obligatoire : URL .minisig manquante.");
+
         using var http = CreateHttpsClient();
         using var resp = await GetWithGuardedRedirectsAsync(http, httpsUrl, HttpCompletionOption.ResponseHeadersRead, ct)
             .ConfigureAwait(false);
@@ -89,6 +105,7 @@ public static class UpdateChecker
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destPath))!);
         var tmp = destPath + ".partial";
+        byte[]? hash = null;
         await using (var input = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
         await using (var output = File.Create(tmp))
         {
@@ -109,20 +126,61 @@ public static class UpdateChecker
                 await output.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
             }
             sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-            if (!string.IsNullOrWhiteSpace(expectedSha256Hex))
+            hash = sha.Hash!;
+        }
+
+        string minisigText;
+        using (var sigResp = await GetWithGuardedRedirectsAsync(http, minisigUrl, HttpCompletionOption.ResponseContentRead, ct)
+                   .ConfigureAwait(false))
+        {
+            sigResp.EnsureSuccessStatusCode();
+            minisigText = await sigResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        }
+
+        try
+        {
+            Minisign.VerifyFile(tmp, minisigText, UpdateTrust.MinisignPublicKeyBase64,
+                expectedFileName, expectedVersion);
+        }
+        catch
+        {
+            File.Delete(tmp);
+            throw;
+        }
+
+        if (!string.IsNullOrWhiteSpace(expectedSha256Hex))
+        {
+            var got = Convert.ToHexString(hash!).ToLowerInvariant();
+            var exp = expectedSha256Hex.Trim().ToLowerInvariant();
+            if (exp.Contains(' ')) exp = exp.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+            if (!string.Equals(got, exp, StringComparison.Ordinal))
             {
-                var got = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
-                var exp = expectedSha256Hex.Trim().ToLowerInvariant();
-                // le fichier .sha256 peut contenir "hash  nom"
-                if (exp.Contains(' ')) exp = exp.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
-                if (!string.Equals(got, exp, StringComparison.Ordinal))
-                {
-                    File.Delete(tmp);
-                    throw new SecurityException("SHA-256 différent de celui annoncé.");
-                }
+                File.Delete(tmp);
+                throw new SecurityException("SHA-256 différent de celui annoncé.");
             }
         }
+
         File.Move(tmp, destPath, overwrite: true);
+    }
+
+    /// <summary>Vérifie un fichier local déjà téléchargé (tests / outils).</summary>
+    public static void VerifyLocalUpdate(
+        string filePath,
+        string minisigText,
+        string expectedFileName,
+        string expectedVersion,
+        string? expectedSha256Hex = null)
+    {
+        Minisign.VerifyFile(filePath, minisigText, UpdateTrust.MinisignPublicKeyBase64,
+            expectedFileName, expectedVersion);
+        if (string.IsNullOrWhiteSpace(expectedSha256Hex)) return;
+        using var sha = SHA256.Create();
+        using var fs = File.OpenRead(filePath);
+        var got = Convert.ToHexString(sha.ComputeHash(fs)).ToLowerInvariant();
+        var exp = expectedSha256Hex.Trim().ToLowerInvariant();
+        if (exp.Contains(' ')) exp = exp.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+        if (!string.Equals(got, exp, StringComparison.Ordinal))
+            throw new SecurityException("SHA-256 différent de celui annoncé.");
     }
 
     public static bool TryVersion(string text, out Version version)

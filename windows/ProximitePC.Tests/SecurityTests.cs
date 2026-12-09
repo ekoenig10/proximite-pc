@@ -1,3 +1,4 @@
+using System.Security;
 using System.Security.Cryptography;
 using ProximitePC.Engine;
 using Xunit;
@@ -38,7 +39,10 @@ public class SecurityTests
             await UpdateChecker.DownloadAndVerifyAsync(
                 "http://example.com/x.exe",
                 Path.Combine(Path.GetTempPath(), "pxk-test.exe"),
-                null));
+                null,
+                "https://github.com/acme/x.exe.minisig",
+                "ProximitePC.exe",
+                "1.0.0"));
     }
 
     [Fact]
@@ -48,7 +52,23 @@ public class SecurityTests
             await UpdateChecker.DownloadAndVerifyAsync(
                 "https://example.com/x.exe",
                 Path.Combine(Path.GetTempPath(), "pxk-test.exe"),
-                null));
+                null,
+                "https://github.com/acme/x.exe.minisig",
+                "ProximitePC.exe",
+                "1.0.0"));
+    }
+
+    [Fact]
+    public async Task Download_refuse_sans_minisig()
+    {
+        await Assert.ThrowsAsync<SecurityException>(async () =>
+            await UpdateChecker.DownloadAndVerifyAsync(
+                "https://github.com/acme/proximite-pc/releases/download/v1.0.0/ProximitePC.exe",
+                Path.Combine(Path.GetTempPath(), "pxk-test.exe"),
+                null,
+                "",
+                "ProximitePC.exe",
+                "1.0.0"));
     }
 
     [Fact]
@@ -72,7 +92,10 @@ public class SecurityTests
     [Fact]
     public void Apk_par_defaut_derive_du_compte_github()
     {
-        Assert.Equal("", UpdateConfig.DefaultApkUrl());
+        // Owner embarqué non vide → URL GitHub Releases ; surcharge utilisateur prioritaire.
+        var defaut = UpdateConfig.DefaultApkUrl();
+        Assert.Contains("github.com/", defaut, StringComparison.Ordinal);
+        Assert.EndsWith("/ProximitePC.apk", defaut, StringComparison.Ordinal);
         var s = new ProximitySettings { GithubOwner = "acme" };
         Assert.Equal(
             "https://github.com/acme/proximite-pc/releases/latest/download/ProximitePC.apk",
