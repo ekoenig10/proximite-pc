@@ -12,9 +12,9 @@
 
 | Bloc | Commit | État |
 |------|--------|------|
-| P0 — Hiérarchie / langage | *(en cours)* | En-tête état unique, mode Simulation/Réel à droite, 3 chiffres, Diagnostic replié, seuils renommés, graphe (libellés droite anti-chevauchement, bandes ≤8 %, Y auto avec seuils, légende 2 séries + options) |
-| P1 — Palette / typo | — | À faire |
-| P2 — Densité / forme | — | À faire (QR 160 + lien Drive déjà amorcés en P0) |
+| P0 — Hiérarchie / langage | `9806d15` | Fait — en-tête, Diagnostic, 3 métriques, graphe épuré |
+| P1 — Palette / typo | *(en cours)* | Tokens Fluent clair/sombre, Segoe UI Variable 14, titres 14 semibold, chiffres tabulaires, accent #0067C0/#4CC2FF |
+| P2 — Densité / forme | — | À faire (coins 4, QR 160, SecondaryButton déjà amorcés) |
 | Icônes / logo | — | À faire |
 | Build exe 1.2.1 + captures | — | À faire |
 

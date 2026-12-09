@@ -30,20 +30,26 @@ public static class GraphRenderer
     private static readonly Brush BandProche = Frozen(Color.FromArgb(0x14, 0x2A, 0x9D, 0x8F));
     private static readonly Brush BandHesitant = Frozen(Color.FromArgb(0x12, 0xC4, 0x8B, 0x40));
     private static readonly Brush BandLoin = Frozen(Color.FromArgb(0x14, 0xC0, 0x4B, 0x4B));
-    private static readonly Brush GridBrush = Frozen(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush AxisText = Frozen(Color.FromRgb(0x9A, 0xA0, 0xAE));
-    private static readonly Brush GreenLine = Frozen(Color.FromRgb(0x2A, 0x9D, 0x8F));
-    private static readonly Brush RedLine = Frozen(Color.FromRgb(0xC0, 0x4B, 0x4B));
+    private static readonly Brush GreenLine = Frozen(Color.FromRgb(0x3D, 0xDC, 0x84));
+    private static readonly Brush RedLine = Frozen(Color.FromRgb(0xFF, 0x6B, 0x6B));
     private static readonly Brush RawFill = Frozen(Color.FromRgb(0x6B, 0x8C, 0xAE));
     private static readonly Brush OutlierStroke = Frozen(Color.FromRgb(0xC0, 0x7A, 0x70));
     private static readonly Brush HautLine = Frozen(Color.FromRgb(0x4C, 0xC2, 0xFF));
     private static readonly Brush BasLine = Frozen(Color.FromRgb(0xFF, 0xB0, 0x20));
+    private static readonly Brush AxisFallback = Frozen(Color.FromRgb(0xC2, 0xC2, 0xC2));
+    private static readonly Brush GridFallback = Frozen(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
 
     private static Brush Frozen(Color c)
     {
         var b = new SolidColorBrush(c);
         b.Freeze();
         return b;
+    }
+
+    private static Brush Res(string key, Brush fallback)
+    {
+        if (Application.Current?.Resources[key] is Brush b) return b;
+        return fallback;
     }
 
     /// <summary>
@@ -94,6 +100,8 @@ public static class GraphRenderer
         if (w < 80 || h < 80) return;
 
         var (yMax, yMin) = ComputeYRange(d);
+        var axisText = Res("GraphAxisBrush", AxisFallback);
+        var gridBrush = Res("GraphGridBrush", GridFallback);
 
         const double left = 50, right = 88, top = 10, bottom = 26;
         double x0 = left, x1 = w - right, y0 = top, y1 = h - bottom;
@@ -127,19 +135,19 @@ public static class GraphRenderer
         {
             double y = Y(v);
             if (y < y0 - 1 || y > y1 + 1) continue;
-            AddLine(c, x0, y, x1, y, GridBrush, 1, null);
-            AddText(c, v.ToString("0"), x0 - 6, y - 8, AxisText, 11, 38, TextAlignment.Right);
+            AddLine(c, x0, y, x1, y, gridBrush, 1, null);
+            AddText(c, v.ToString("0"), x0 - 6, y - 8, axisText, 11, 38, TextAlignment.Right);
         }
 
         double step = d.Span <= 30 ? 5 : d.Span <= 60 ? 10 : 20;
         for (double age = 0; age <= d.Span + 0.001; age += step)
         {
             double x = X(d.Now - age);
-            AddLine(c, x, y0, x, y1, GridBrush, 1, null);
-            AddText(c, age == 0 ? "0" : "-" + age.ToString("0") + " s", x - 20, y1 + 4, AxisText, 11, 40, TextAlignment.Center);
+            AddLine(c, x, y0, x, y1, gridBrush, 1, null);
+            AddText(c, age == 0 ? "0" : "-" + age.ToString("0") + " s", x - 20, y1 + 4, axisText, 11, 40, TextAlignment.Center);
         }
 
-        var frame = new Rectangle { Width = pw, Height = ph, Stroke = GridBrush, StrokeThickness = 1 };
+        var frame = new Rectangle { Width = pw, Height = ph, Stroke = gridBrush, StrokeThickness = 1 };
         Canvas.SetLeft(frame, x0);
         Canvas.SetTop(frame, y0);
         c.Children.Add(frame);
@@ -199,7 +207,7 @@ public static class GraphRenderer
             var t = new TextBlock
             {
                 Text = d.Message,
-                Foreground = AxisText,
+                Foreground = axisText,
                 FontSize = 14,
                 Opacity = 0.95,
                 TextAlignment = TextAlignment.Center,

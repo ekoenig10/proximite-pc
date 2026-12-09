@@ -82,15 +82,15 @@
                 <UniformGrid Columns="3">
                     <StackPanel Margin="0,0,16,0">
                         <TextBlock Text="Signal actuel" Style="{StaticResource Dim}"/>
-                        <TextBlock x:Name="StSignal" FontSize="20" FontWeight="SemiBold" Text="–"/>
+                        <TextBlock x:Name="StSignal" Style="{StaticResource MetricValue}" Text="–"/>
                     </StackPanel>
                     <StackPanel Margin="0,0,16,0">
                         <TextBlock Text="Stabilité" Style="{StaticResource Dim}"/>
-                        <TextBlock x:Name="StStability" FontSize="20" FontWeight="SemiBold" Text="–"/>
+                        <TextBlock x:Name="StStability" Style="{StaticResource MetricValue}" Text="–"/>
                     </StackPanel>
                     <StackPanel>
                         <TextBlock Text="Temps avant verrouillage" Style="{StaticResource Dim}"/>
-                        <TextBlock x:Name="StLockCountdown" FontSize="20" FontWeight="SemiBold" Text="–"/>
+                        <TextBlock x:Name="StLockCountdown" Style="{StaticResource MetricValue}" Text="–"/>
                     </StackPanel>
                 </UniformGrid>
             </Border>
@@ -223,7 +223,7 @@
                         </Grid>
                         <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                             <Button Content="Appliquer" Style="{StaticResource PrimaryButton}" Click="ApplyThresholds_Click"/>
-                            <Button Content="Valeurs par défaut" Margin="8,0,0,0" Click="ResetThresholds_Click"/>
+                            <Button Content="Valeurs par défaut" Margin="8,0,0,0" Style="{StaticResource SecondaryButton}" Click="ResetThresholds_Click"/>
                         </StackPanel>
                         <TextBlock x:Name="ThresholdMsg" Margin="0,8,0,0" Foreground="{DynamicResource AmberBrush}" Visibility="Collapsed"/>
                         <Button Content="Calibrer…" Margin="0,10,0,0" Click="Calibrate_Click"

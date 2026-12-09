@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -402,6 +403,7 @@ public partial class MainWindow : Window
         StSlope.Text = s.Pente is null ? "–" : $"{s.Pente:+0.0;-0.0;0.0} dB/s";
         StConfirm.Text = s.SousLoin ? $"{s.ConfirmEcoule:0.0} / {s.ConfirmRequis:0} s" + (s.TendanceDescendante ? " ↓" : "") : "–";
         StAuth.Text = authenticated ? "oui" : "non";
+        StAuth.ClearValue(TextBlock.ForegroundProperty);
         AuthIcon.Fill = authenticated ? GreenBrush : GrayBrush;
         StSource.Text = _demo ? "démo (simulé)" : authenticated ? "BLE chiffré PXK1" : "–";
         StSilence.Text = s.SilenceSec is null ? "–" : $"{s.SilenceSec:0.0} s";
@@ -463,6 +465,7 @@ public partial class MainWindow : Window
         }
         bool wantDark = kind == UiThemeKind.Dark || (kind == UiThemeKind.System && ThemeApplier.IsSystemDark());
         WindowHelper.ApplyDarkTitleBar(this, wantDark);
+        if (_lastSnap is not null) DrawGraph(_lastSnap, MonoClock.Now);
     }
 
     private void GraphCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
