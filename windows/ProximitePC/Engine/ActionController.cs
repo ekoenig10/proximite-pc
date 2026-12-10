@@ -197,9 +197,10 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
 
 /// <summary>
 /// Applique les decisions du moteur. SIMULATION par defaut (jamais persistee).
-/// Garde-fous : doute (non authentifie / PERDU / scanner) = jamais de verrouillage ;
-/// PROCHE stable ≥ 5 s requis avant tout verrouillage ; au plus un verrouillage / 2 min ;
-/// apres un verrouillage, il faut a nouveau un PROCHE stable.
+/// Garde-fous : scanner en erreur = jamais de verrouillage ; PROCHE stable ≥ 5 s requis ;
+/// au plus un verrouillage / 2 min ; apres un verrouillage, il faut a nouveau un PROCHE stable.
+/// Silence (PERDU) apres PROCHE stable → verrouillage (decision LOIN) : le drapeau
+/// « non authentifie » ne bloque pas ce cas (plus d'annonce recente par definition).
 /// LOIN = LockWorkStation uniquement (pas d'extinction ecran forcee : veille moderne).
 /// </summary>
 public sealed class ActionController
@@ -248,8 +249,11 @@ public sealed class ActionController
             ? Math.Max(0, snap.ConfirmRequis - snap.ConfirmEcoule)
             : 0;
         string? doute = LockBlockReason(snap, scannerError, authenticated);
+        string raison = doute
+            ?? snap.RaisonLoin
+            ?? (snap.Decision == Decision.Loin ? "ok" : "ok");
         return
-            $"etat={snap.Etat} decision={snap.Decision} raison={(doute ?? "ok")} " +
+            $"etat={snap.Etat} decision={snap.Decision} raison={raison} " +
             $"seuils_confirm={snap.ConfirmEcoule:0.0}/{snap.ConfirmRequis:0.0}s " +
             $"temps_avant_loin={avantLoin:0.0}s " +
             $"stable_proche={StableProcheElapsed(snap):0.0}/{StableProcheSec:0}s seenClose={_seenClose} " +
@@ -307,10 +311,11 @@ public sealed class ActionController
 
                 _blockedLogged = false;
                 LastBlockReason = null;
-                _log($"transition {_lastDecision?.ToString() ?? "-"} -> LOIN · {DescribeSnap(snap)}");
+                string detail = string.IsNullOrEmpty(snap.RaisonLoin) ? DescribeSnap(snap) : snap.RaisonLoin!;
+                _log($"transition {_lastDecision?.ToString() ?? "-"} -> LOIN · {detail}");
                 if (snap.Now - _lastActionT >= AntiRebondSec)
                 {
-                    _log(prefix + $"verrouillage autorisé · {DescribeSnap(snap)} → LockWorkStation");
+                    _log(prefix + $"verrouillage autorisé · {detail} → LockWorkStation");
                     if (RealMode) Safe(_system.LockWorkstation);
                     _lastActionT = snap.Now;
                     _lastLockT = snap.Now;
@@ -362,10 +367,16 @@ public sealed class ActionController
 
     private string? LockBlockReason(EngineSnapshot snap, bool scannerError, bool authenticated)
     {
-        if (!authenticated) return "signal non authentifie (doute) : aucune action";
-        if (!_seenClose) return "telephone pas encore vu PROCHE de facon stable (≥ 5 s) depuis le lancement / le dernier verrouillage";
-        if (snap.Etat == ProximityState.Perdu) return "telephone PERDU (aucune annonce) : silence non concluant";
-        if (scannerError) return "scanner BLE en erreur";
+        // Silence (PERDU) + décision LOIN : authenticated est faux par construction
+        // (aucune annonce dans PerduApresSec) — ne pas traiter comme « doute ».
+        bool silenceLoin = snap.Etat == ProximityState.Perdu && snap.Decision == Decision.Loin;
+        if (!authenticated && !silenceLoin)
+            return "signal non authentifie (doute) : aucune action";
+        if (!_seenClose)
+            return "telephone pas encore vu PROCHE de facon stable (≥ 5 s) depuis le lancement / le dernier verrouillage";
+        // Panne scanner PC ≠ absence du téléphone : toujours bloquer.
+        if (scannerError)
+            return "scanner BLE en erreur (panne PC) : aucune action — pas une absence du téléphone";
         if (snap.Now - _lastLockT < MinLockIntervalSec)
             return $"au plus un verrouillage toutes les {MinLockIntervalSec:0} s (dernier il y a {snap.Now - _lastLockT:0.0} s)";
         return null;

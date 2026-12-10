@@ -102,18 +102,19 @@ public class ActionControllerTests
     }
 
     [Fact]
-    public void Garde_fou_perdu()
+    public void Silence_PERDU_apres_PROCHE_stable_verrouille_meme_si_non_authentifie()
     {
-        var (c, sys, _) = Make();
+        // Accord 10/12 : pas de signal = verrouillage. authenticated=false en silence (Runtime).
+        var (c, sys, log) = Make();
         c.SetRealMode(true);
         HoldStableProche(c);
-        c.Process(Snap(30, ProximityState.Perdu, Decision.Loin), false);
-        Assert.DoesNotContain("lock", sys.Calls);
-        Assert.NotNull(c.LastBlockReason);
+        c.Process(Snap(30, ProximityState.Perdu, Decision.Loin), scannerError: false, authenticated: false);
+        Assert.Contains("lock", sys.Calls);
+        Assert.Contains(log, l => l.Contains("LockWorkStation"));
     }
 
     [Fact]
-    public void Garde_fou_non_authentifie()
+    public void Garde_fou_non_authentifie_sur_LOIN_avec_etat_non_PERDU()
     {
         var (c, sys, log) = Make();
         c.SetRealMode(true);
