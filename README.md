@@ -2,7 +2,7 @@
 
 Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
 
-Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.5.0** / **APK 1.4.0** (`version.json` : champs APK 1.4.0 + `exeSha256` de l’exe 1.5.0).
+Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.6.0** / **APK 1.6.0** (`version.json` : versionCode 10600 + `exeSha256`).
 
 ![ProximitePC thème sombre](docs/img/exe-theme-sombre.png)
 

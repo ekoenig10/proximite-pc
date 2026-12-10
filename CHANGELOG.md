@@ -3,6 +3,18 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.6.0] - 2026-12-10
+
+### Ajouté
+
+- **Android** : version APK (`versionCode`) dans la *scan response* (2ᵉ AD constructeur, PXK1 inchangé, ≤ 31 octets) ; affichage `versionName (versionCode)` dans l’appli.
+- **Exe** : contrôle de version APK (installée vs `version.json`) dans le panneau Application Android, indicateur coloré, classe `ApkVersionStatus` testable.
+- **Android** : permission `BLUETOOTH_CONNECT` + bouton « Activer le Bluetooth » (`ACTION_REQUEST_ENABLE`, repli réglages).
+
+### Corrigé
+
+- **Auto-maj** : écrire l’accusé `--apres-maj` *avant* d’attendre le mutex (interblocage 1.4.0→1.5.0 / rollback). Voir `docs/mise-a-jour-auto.md`.
+
 ## [1.5.0] - 2026-12-10
 
 ### Ajouté
