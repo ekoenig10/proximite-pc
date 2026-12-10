@@ -47,11 +47,15 @@ Artifacts de release : APK, exe, `.sha256` des deux, `version.json` **compact** 
 - HTTPS uniquement
 - Hôtes autorisés : `github.com`, `api.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`
 - Redirections limitées (≤ 5), chaque saut contrôlé (même règles)
-- Vérification SHA-256 de l’APK (obligatoire) ; exe : hash publié, pas d’install auto
-- Pas de rétrogradation (`versionCode` strictement supérieur)
-- APK : vérification explicite du **même certificat** de signature avant `PackageInstaller`
-- Rien d’installé sans action utilisateur
-- Taille max APK ~80 Mo
+- Vérification **minisign** obligatoire (exe, APK, `version.json`) + SHA-256 complémentaire
+- Pas de rétrogradation (version / `versionCode` strictement supérieur)
+- **Exe 1.4.0+** : auto-maj optionnelle (`AutoUpdate`, défaut on) — swap `.old` + accusé `--apres-maj` (30 s) sinon rollback ; en **mode réel** : pas de redémarrage auto (notif « prête ») ; dossier exe non inscriptible → désactivé
+- APK : vérification du **même certificat** avant `PackageInstaller` ; notification ~12 h avec lien (install manuelle)
+- Taille max APK ~80 Mo ; exe ~120 Mo
+
+### Artifacts de release attendus (`release.yml`)
+
+`ProximitePC.exe`, `ProximitePC.exe.minisig`, `ProximitePC.exe.sha256`, `ProximitePC.apk` (+ `.minisig` / `.sha256`), `version.json` (+ `.minisig`). Noms alignés sur `UpdateChecker.Parse`.
 
 ## Après création du dépôt
 

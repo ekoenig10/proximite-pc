@@ -3,6 +3,19 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.4.0] - 2026-12-10
+
+### Ajouté
+
+- **Exe** : mise à jour automatique signée (`AutoUpdater`) — vérif. GitHub Releases au démarrage (~30 s) puis toutes les ~6 h (jitter) ; téléchargement borné + minisign obligatoire + SHA-256 ; remplacement sûr (`.old` + accusé `--apres-maj`) avec rollback si pas d’accusé ; anti-boucle 6 h / version ; mutex d’instance unique.
+- **Mode réel** : jamais de redémarrage auto — télécharge/vérifie puis notifie « mise à jour prête, cliquer pour redémarrer » ; application seulement sur action utilisateur. Le mode réel n’est toujours pas persisté (redémarrage = simulation).
+- **Réglage** `AutoUpdate` (défaut true, rétro-compatible) + case « Installer automatiquement les mises à jour signées ». Le bouton « Vérifier les mises à jour » applique aussi si AutoUpdate est actif.
+- **Android** : vérification périodique légère (~12 h via tick BLE existant) ; notification canal « Mises à jour » avec lien APK/release (installation manuelle) ; une notif par version ; réglage on/off.
+
+### Sécurité
+
+- Hôtes GitHub uniquement, HTTPS, pas d’UAC, écritures limitées au dossier exe + `%LOCALAPPDATA%\ProximitePC\maj` ; dossier exe non inscriptible → auto-maj désactivée (notif une fois).
+
 ## [1.3.3] - 2026-12-10
 
 ### Corrigé

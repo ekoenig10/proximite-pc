@@ -2,7 +2,7 @@
 
 Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
 
-Licence MIT — © 2026 Enzo Koenig. Version courante : **1.3.0** (exe, APK et `version.json` alignés).
+Licence MIT — © 2026 Enzo Koenig. Version courante : **1.4.0** (exe, APK et `version.json` alignés).
 
 ![ProximitePC thème sombre](docs/img/exe-theme-sombre.png)
 
@@ -56,7 +56,7 @@ Garde-fous : PROCHE stable ≥ 5 s avant tout verrouillage ; ≤ 1 verrouillage 
 
 Voir [`docs/securite.md`](docs/securite.md) et [`docs/audit-securite.md`](docs/audit-securite.md).
 
-En bref : clé dans Keystore (Android) / DPAPI (Windows) ; comparaison HMAC en temps constant ; anti-rejeu ; **0 déverrouillage** ; journaux sans secret ; MAJ HTTPS + **signature minisign** + SHA-256 (+ même certificat APK).
+En bref : clé dans Keystore (Android) / DPAPI (Windows) ; comparaison HMAC en temps constant ; anti-rejeu ; **0 déverrouillage** ; journaux sans secret ; MAJ HTTPS + **signature minisign** + SHA-256 (+ même certificat APK). Exe : auto-maj optionnelle (voir [`docs/mise-a-jour-auto.md`](docs/mise-a-jour-auto.md)).
 
 ## Limites
 

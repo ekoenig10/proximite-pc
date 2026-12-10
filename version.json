@@ -1,8 +1,8 @@
 {
-    "versionCode":  10303,
-    "versionName":  "1.3.3",
+    "versionCode":  10400,
+    "versionName":  "1.4.0",
     "apkUrl":  "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
-    "sha256":  "4a0a081f15624c04ee56da3b48363f51410a57812d993d44b61749bec0ca8ff8",
-    "exeSha256":  "373110ea6a0ed8a1fccacf550feb3ab2260a16702787529d14ed500754c9fc21",
-    "notes":  "1.3.3 — bandes graphe neutres (vert/rouge ≤6 %, milieu transparent, plus de brun)."
+    "sha256":  "2b8c09cb24b8aa66b51b8eee842907c9e76a440c2705ec952b4e2d6d53d4add0",
+    "exeSha256":  "6df2dd9d0ddf4a7c07d541b70a96ac49c159117407e8e6d4b86567fcd30816d0",
+    "notes":  "1.4.0 — mise à jour automatique exe signée (rollback, mode réel sans redémarrage auto) ; notification Android avec lien APK."
 }
