@@ -61,11 +61,11 @@ public class ApkVersionStatusTests
     }
 
     [Fact]
-    public void Ancienne_sans_reseau_ne_dit_pas_oui()
+    public void Ancienne_sans_reseau_dit_oui()
     {
         var v = ApkVersionStatus.Decide(new ApkVersionInputs(
             ApkInstalledKind.Ancienne, null, null, null, LatestVerified: false));
-        Assert.Equal(ApkUpdateDecision.ADeterminer, v.Decision);
-        Assert.Contains("à déterminer", v.Ligne);
+        Assert.Equal(ApkUpdateDecision.MiseAJourOui, v.Decision);
+        Assert.Equal("Version installée : inconnue (ancienne version) — Mise à jour : OUI", v.Ligne);
     }
 }

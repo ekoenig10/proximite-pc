@@ -74,17 +74,18 @@ public static class ApkVersionStatus
             maj = "à déterminer";
             tone = ApkStatusTone.Gris;
         }
+        else if (i.InstalledKind == ApkInstalledKind.Ancienne)
+        {
+            // Ancienne APK (pas de section version) → mise à jour nécessaire, même sans réseau.
+            decision = ApkUpdateDecision.MiseAJourOui;
+            maj = "OUI";
+            tone = ApkStatusTone.Orange;
+        }
         else if (!i.LatestVerified || i.LatestCode is null)
         {
             decision = ApkUpdateDecision.ADeterminer;
             maj = "à déterminer";
             tone = ApkStatusTone.Gris;
-        }
-        else if (i.InstalledKind == ApkInstalledKind.Ancienne)
-        {
-            decision = ApkUpdateDecision.MiseAJourOui;
-            maj = "OUI";
-            tone = ApkStatusTone.Orange;
         }
         else if (i.InstalledCode is int inst && inst >= i.LatestCode.Value)
         {
