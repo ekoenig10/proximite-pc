@@ -3,6 +3,6 @@
     "versionName":  "1.4.0",
     "apkUrl":  "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
     "sha256":  "2b8c09cb24b8aa66b51b8eee842907c9e76a440c2705ec952b4e2d6d53d4add0",
-    "exeSha256":  "4fba9d1ad3742ed197a8837885ce3df53161e5176f7cf2d3d9a441b71a01660e",
+    "exeSha256":  "f4b92cb56d60402197964bd0f86029ba32fa6362ec021e98d10b2dafd8fb7848",
     "notes":  "APK 1.4.0 inchangé ; exe 1.5.0 — panneau Déverrouillage (paquet zip séparé)."
 }
