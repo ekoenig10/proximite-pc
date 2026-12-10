@@ -302,6 +302,10 @@
 
                     <TextBlock Text="Application" Style="{StaticResource SectionTitle}"/>
                     <CheckBox x:Name="AutoStartCheck" Content="Démarrer à l'ouverture de session (HKCU\Run)" Click="AutoStart_Click"/>
+                    <CheckBox x:Name="AutoUpdateCheck" Margin="0,8,0,0"
+                              Content="Installer automatiquement les mises à jour signées"
+                              Click="AutoUpdate_Click"
+                              ToolTip="Par défaut activé. Télécharge et vérifie (minisign + SHA-256) depuis GitHub Releases. En mode réel : prépare puis demande confirmation avant redémarrage."/>
                     <CheckBox x:Name="DeverrouillageCheck" Margin="0,8,0,0"
                               Content="Déverrouillage automatique (expérimental)"
                               Click="Deverrouillage_Click"

@@ -5,6 +5,8 @@ namespace ProximitePC;
 
 public partial class App : Application
 {
+    private SingleInstanceMutex? _singleInstance;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         // Une exception non geree est journalisee (jamais de cle : seules les traces de pile le sont).
@@ -21,7 +23,25 @@ public partial class App : Application
             Log("ERREUR tache : " + args.Exception);
             args.SetObserved();
         };
+
+        bool apresMaj = AutoUpdater.TryParseApresMaj(e.Args, out _);
+        _singleInstance = new SingleInstanceMutex();
+        if (!_singleInstance.TryAcquire(waitForPrevious: apresMaj,
+                wait: apresMaj ? TimeSpan.FromSeconds(35) : TimeSpan.Zero, out _))
+        {
+            MessageBox.Show("ProximitePC est déjà en cours d'exécution.", "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown();
+            return;
+        }
+
         base.OnStartup(e);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _singleInstance?.Dispose();
+        base.OnExit(e);
     }
 
     private static void Log(string text)

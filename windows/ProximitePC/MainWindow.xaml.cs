@@ -21,6 +21,11 @@ public partial class MainWindow : Window
     private readonly ProximityRuntime _runtime;
     private readonly DeverrouillageHost _deverrouillage;
     private readonly DispatcherTimer _timer;
+    private AutoUpdater? _autoUpdater;
+    private LiveUpdateHost? _updateHost;
+    private DispatcherTimer? _autoUpdateTimer;
+    private DateTime? _lastUpdateCheckUtc;
+    private int? _apresMajOldPid;
 
     private ProximitySettings _settings;
     private volatile PxkVerifier _verifier;
@@ -80,10 +85,12 @@ public partial class MainWindow : Window
         RefreshApkQr();
         RefreshKeyStatus();
         AutoStartCheck.IsChecked = AutoStart.IsEnabled();
+        AutoUpdateCheck.IsChecked = _settings.AutoUpdate;
         DeverrouillageCheck.IsChecked = _settings.DeverrouillageAutomatiqueExperimental;
         _deverrouillage.StartSessionWatch();
         _deverrouillage.ApplySettings(_settings);
         DeverrouillageStatusText.Text = _deverrouillage.Status;
+        InitAutoUpdater();
         ApplyUpdatePanel();
         UpdateModeBadge();
         JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Info ? 0 : 1;
@@ -133,6 +140,19 @@ public partial class MainWindow : Window
                 mt.Start();
             }
             if (_capturePath is not null) ScheduleCapture();
+            if (_apresMajOldPid is int oldPid && _updateHost is not null)
+            {
+                try
+                {
+                    AutoUpdater.WriteStartupAck(_updateHost.UpdateDirectory, oldPid);
+                    _journal.Info(LogCategory.Sys, $"auto-maj : accusé démarré OK (ancien pid={oldPid})");
+                }
+                catch (Exception ex)
+                {
+                    _journal.Exception("auto-maj accusé", ex);
+                }
+            }
+            ScheduleAutoUpdateLoop();
         };
         Closing += OnClosing;
     }
@@ -140,6 +160,8 @@ public partial class MainWindow : Window
     private void ParseCommandLine()
     {
         var args = Environment.GetCommandLineArgs();
+        if (AutoUpdater.TryParseApresMaj(args, out var oldPid))
+            _apresMajOldPid = oldPid;
         for (int i = 1; i < args.Length; i++)
         {
             if (args[i] == "--capture" && i + 1 < args.Length) _capturePath = args[++i];
@@ -165,8 +187,58 @@ public partial class MainWindow : Window
                      && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var mr))
                 _measureRateAfterInit = mr;
             else if (args[i] == "--measure-out" && i + 1 < args.Length) _measureOutAfterInit = args[++i];
+            else if (args[i] == AutoUpdater.AckArgument) { if (i + 1 < args.Length) i++; }
         }
         if (args.Contains("--demo")) _captureForceDemo = true;
+    }
+
+    private void InitAutoUpdater()
+    {
+        _updateHost = new LiveUpdateHost(
+            () => _runtime.Controller.RealMode,
+            () => Dispatcher.BeginInvoke(() => Close()));
+        _autoUpdater = new AutoUpdater(
+            new LiveUpdateGateway(),
+            _updateHost,
+            _settings,
+            msg => Dispatcher.BeginInvoke(() =>
+            {
+                MessageBox.Show(this, msg, "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Information);
+                ApplyUpdatePanel();
+            }),
+            msg => _journal.Info(LogCategory.Sys, msg));
+    }
+
+    private void ScheduleAutoUpdateLoop()
+    {
+        if (_autoUpdater is null || !_settings.AutoUpdate) return;
+        // Captures / mesures : pas de maj auto (évite de tuer le scénario de test).
+        if (_capturePath is not null || _measureRateAfterInit is not null) return;
+        var jitter = TimeSpan.FromMinutes(Random.Shared.Next(0, 31));
+        _autoUpdateTimer = new DispatcherTimer { Interval = AutoUpdater.StartupDelay };
+        _autoUpdateTimer.Tick += async (_, _) =>
+        {
+            _autoUpdateTimer.Interval = AutoUpdater.Interval + jitter;
+            await RunAutoUpdateCycleAsync().ConfigureAwait(true);
+        };
+        _autoUpdateTimer.Start();
+    }
+
+    private async Task RunAutoUpdateCycleAsync()
+    {
+        if (_autoUpdater is null || !_settings.AutoUpdate) return;
+        if (!UpdateConfig.IsConfigured(_settings)) return;
+        try
+        {
+            var outcome = await _autoUpdater.CheckAndApplyAsync().ConfigureAwait(true);
+            _lastUpdateCheckUtc = DateTime.UtcNow;
+            ApplyUpdatePanel();
+            _journal.Info(LogCategory.Sys, "auto-maj cycle : " + outcome);
+        }
+        catch (Exception ex)
+        {
+            _journal.Exception("auto-maj cycle", ex);
+        }
     }
 
     private void Tick()
@@ -461,7 +533,25 @@ public partial class MainWindow : Window
     }
 
     private void ApplyUpdatePanel() =>
-        MainWindowUiBinder.ApplyUpdatePanel(UpdateUiService.BuildPanel(_settings), UpdateButton, VersionText);
+        MainWindowUiBinder.ApplyUpdatePanel(
+            UpdateUiService.BuildPanel(_settings, _lastUpdateCheckUtc, _autoUpdater?.PendingReadyVersion),
+            UpdateButton, VersionText);
+
+    private void AutoUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoUpdate = AutoUpdateCheck.IsChecked == true;
+        try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+        _autoUpdater?.UpdateSettings(_settings);
+        ApplyUpdatePanel();
+        _journal.Info(LogCategory.Ui, "auto-maj : " + (_settings.AutoUpdate ? "on" : "off"));
+        if (_settings.AutoUpdate && _autoUpdateTimer is null)
+            ScheduleAutoUpdateLoop();
+        if (!_settings.AutoUpdate && _autoUpdateTimer is not null)
+        {
+            _autoUpdateTimer.Stop();
+            _autoUpdateTimer = null;
+        }
+    }
 
     private void RefreshApkQr()
     {
@@ -598,7 +688,41 @@ public partial class MainWindow : Window
         UpdateButton.IsEnabled = false;
         try
         {
+            if (_settings.AutoUpdate && _autoUpdater is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(_autoUpdater.PendingReadyVersion))
+                {
+                    var conf = MessageBox.Show(this,
+                        $"Mise à jour {_autoUpdater.PendingReadyVersion} prête. Redémarrer maintenant pour l'installer ?",
+                        "Mises à jour", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                    if (conf == MessageBoxResult.Yes)
+                        _autoUpdater.ApplyPendingIfAny();
+                    return;
+                }
+
+                var outcome = await _autoUpdater.CheckAndApplyAsync();
+                _lastUpdateCheckUtc = DateTime.UtcNow;
+                ApplyUpdatePanel();
+                if (outcome is AutoUpdateOutcome.UpToDate or AutoUpdateOutcome.AlreadyAttempted)
+                {
+                    MessageBox.Show(this, $"Vous avez la dernière version ({UpdateChecker.CurrentVersion}).",
+                        "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else if (outcome == AutoUpdateOutcome.DownloadedReady)
+                {
+                    var conf = MessageBox.Show(this,
+                        $"Mise à jour prête (mode réel). Redémarrer pour installer ?",
+                        "Mises à jour", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                    if (conf == MessageBoxResult.Yes)
+                        _autoUpdater.ApplyPendingIfAny();
+                }
+                // Applied / Failed / RolledBack : notification déjà émise par AutoUpdater
+                return;
+            }
+
             var info = await UpdateChecker.CheckAsync(_settings);
+            _lastUpdateCheckUtc = DateTime.UtcNow;
+            ApplyUpdatePanel();
             if (!info.Available)
             {
                 MessageBox.Show(this, $"Vous avez la dernière version ({info.CurrentVersion}).", "Mises à jour",
@@ -607,7 +731,7 @@ public partial class MainWindow : Window
             else
             {
                 var r = MessageBox.Show(this,
-                    $"Version {info.LatestVersion} disponible (actuelle : {info.CurrentVersion}).\n\nOuvrir la page de téléchargement ? Rien ne sera installé automatiquement.",
+                    $"Version {info.LatestVersion} disponible (actuelle : {info.CurrentVersion}).\n\nOuvrir la page de téléchargement ?",
                     "Mise à jour disponible", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 var url = info.DownloadUrl ?? info.ReleaseUrl;
                 if (r == MessageBoxResult.Yes && url is not null)
@@ -624,7 +748,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            UpdateButton.IsEnabled = UpdateConfig.IsConfigured(_settings);
+            UpdateButton.IsEnabled = true;
         }
     }
 
@@ -744,6 +868,7 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _timer.Stop();
+        _autoUpdateTimer?.Stop();
         try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { /* optionnel */ }
         _deverrouillage.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _bleWatcher.Dispose();

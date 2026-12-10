@@ -69,6 +69,7 @@ public static class SettingsUiService
         JournalLevel = current.JournalLevel,
         JournalLevelUserChosen = current.JournalLevelUserChosen,
         DeverrouillageAutomatiqueExperimental = current.DeverrouillageAutomatiqueExperimental,
+        AutoUpdate = current.AutoUpdate,
     };
 
     public static string SettingsChangeLog(string logText, ProximitySettings old, ProximitySettings s) =>
