@@ -3,7 +3,7 @@
 ## Fonctionnement
 
 1. Au démarrage (~30 s) puis toutes les ~6 h (jitter 0–30 min), l’exe interroge
-   `GET https://api.github.com/repos/<owner>/<repo>/releases/latest` (sans jeton).
+   `GET https://api.github.com/repos/ekoenig10/proximite-pc/releases/latest` (sans jeton).
 2. Si une version **strictement supérieure** est annoncée et que `AutoUpdate` est
    activé : téléchargement de `ProximitePC.exe` + `.minisig` (+ `.sha256` si présent)
    dans `%LOCALAPPDATA%\ProximitePC\maj` (ou `maj/` à côté de l’exe).

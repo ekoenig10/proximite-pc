@@ -5,6 +5,8 @@ versionnement sémantique.
 
 ## [1.4.0] - 2026-12-10
 
+- 1.4.0 : cible GitHub figée par test
+
 ### Ajouté
 
 - **Exe** : mise à jour automatique signée (`AutoUpdater`) — vérif. GitHub Releases au démarrage (~30 s) puis toutes les ~6 h (jitter) ; téléchargement borné + minisign obligatoire + SHA-256 ; remplacement sûr (`.old` + accusé `--apres-maj`) avec rollback si pas d’accusé ; anti-boucle 6 h / version ; mutex d’instance unique.

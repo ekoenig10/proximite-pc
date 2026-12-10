@@ -22,9 +22,10 @@
   Réglages mémorisés (SharedPreferences), l'émission est redémarrée au changement.
 
 ### Source des mises à jour
-Renseigner `UpdateConfig.GITHUB_OWNER` et `UpdateConfig.GITHUB_REPO` dans `UpdateChecker.kt` : l'URL utilisée est alors
-`https://github.com/ekoenig10/REPO/releases/latest/download/version.json`. Vides : « Compte GitHub non configuré »
-(champ pour saisir le compte). Une URL personnalisée reste possible si elle pointe vers un hôte GitHub autorisé
+Les constantes `UpdateConfig.GITHUB_OWNER` / `GITHUB_REPO` sont renseignées (`ekoenig10` / `proximite-pc`) :
+l'URL utilisée est alors
+`https://github.com/ekoenig10/proximite-pc/releases/latest/download/version.json`.
+Une surcharge (compte / dépôt / URL) reste possible dans l'appli si elle pointe vers un hôte GitHub autorisé
 (`github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`). Format de `version.json` :
 
 ```json

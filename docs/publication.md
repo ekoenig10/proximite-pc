@@ -1,24 +1,24 @@
 # Publication GitHub
 
-## Préparation (locale faite, rien en ligne)
+## Préparation
 
-Le dépôt `proximite-pc-depot` est initialisé en local **sans remote**. Aucun push tant qu’Enzo ne l’autorise pas.
+Le dépôt `proximite-pc-depot` est la copie locale de travail. Push / remote uniquement avec accord explicite d’Enzo.
 
-## Compte et dépôt proposés
+## Compte et dépôt
 
-1. Compte GitHub personnel d’Enzo (`GITHUB_OWNER` — constante unique dans `UpdateConfig`, surchargeable dans l’exe / l’APK)
-2. Nom proposé : **`proximite-pc`** (`GITHUB_REPO`)
+1. Compte GitHub : **`ekoenig10`** (`GITHUB_OWNER` — déjà renseigné dans `UpdateConfig`, surchargeable dans l’exe / l’APK)
+2. Dépôt : **`proximite-pc`** (`GITHUB_REPO` — déjà renseigné)
 3. **Public** recommandé si les liens `releases/latest/download/...` doivent marcher sans auth (QR APK + MAJ)
-4. Tant que le compte est vide : **Compte GitHub non configuré** (QR APK et bouton MAJ affichent ce message + champ pour renseigner le compte). Aucune autre source de téléchargement.
+4. Les constantes sont déjà renseignées ; une surcharge utilisateur (compte / dépôt / URL) reste possible. Aucune autre source de téléchargement.
 
 ### URLs de téléchargement (seule source)
 
 ```
-https://github.com/<compte>/proximite-pc/releases/latest/download/ProximitePC.exe
-https://github.com/<compte>/proximite-pc/releases/latest/download/ProximitePC.apk
-https://github.com/<compte>/proximite-pc/releases/latest/download/ProximitePC.exe.sha256
-https://github.com/<compte>/proximite-pc/releases/latest/download/ProximitePC.apk.sha256
-https://github.com/<compte>/proximite-pc/releases/latest/download/version.json
+https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.exe
+https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk
+https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.exe.sha256
+https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk.sha256
+https://github.com/ekoenig10/proximite-pc/releases/latest/download/version.json
 ```
 
 Le modèle `version.json` à la racine du dépôt utilise le même schéma ; la CI renseigne le `sha256` à la publication d’un tag.
