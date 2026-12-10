@@ -19,6 +19,7 @@ object KeyVault {
     private const val ALIAS = "pxk_hmac_v1"
     private const val PREFS = "pxk"
     private val DOMAINE = "PXK1".toByteArray(Charsets.US_ASCII)
+    private val DOMAINE_VERSION = "PXKV".toByteArray(Charsets.US_ASCII)
 
     private fun ks(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
@@ -74,6 +75,27 @@ object KeyVault {
         mac.update(DOMAINE)
         mac.update(be4(counter))
         return mac.doFinal().copyOf(10)
+    }
+
+    /** Marque informative version APK : HMAC-SHA256(cle, "PXKV" || compteur || versionCode BE2)[:2]. */
+    fun versionMark(counter: Long, versionCode: Int): ByteArray {
+        val key = ks().getKey(ALIAS, null) as SecretKey
+        return finishVersionMark(key, counter, versionCode)
+    }
+
+    fun computeVersionMark(rawKey: ByteArray, counter: Long, versionCode: Int): ByteArray {
+        require(rawKey.size == 32)
+        return finishVersionMark(SecretKeySpec(rawKey, "HmacSHA256"), counter, versionCode)
+    }
+
+    private fun finishVersionMark(key: SecretKey, counter: Long, versionCode: Int): ByteArray {
+        require(versionCode in 0..0xFFFF)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(key)
+        mac.update(DOMAINE_VERSION)
+        mac.update(be4(counter))
+        mac.update(byteArrayOf((versionCode ushr 8).toByte(), versionCode.toByte()))
+        return mac.doFinal().copyOf(2)
     }
 
     /** Accepte "PXK1:<base64url sans padding>" (QR) ou 64 caracteres hexadecimaux (saisie manuelle). */

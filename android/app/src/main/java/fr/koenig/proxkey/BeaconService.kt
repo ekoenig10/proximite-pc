@@ -180,17 +180,29 @@ class BeaconService : Service() {
             )
             .build()
 
-    /** Construit le PDU manufacturer 0xFFFF (format PXK1 inchangé). */
-    private fun donnees(): AdvertiseData? {
+    /**
+     * Paquet d'annonce principal : PXK1 seul (23 octets AD) — inchangé pour les vieux exe.
+     * Scan response : PXK1 + section version (8 octets AD) = 31 octets max.
+     */
+    private fun construirePayloads(): Pair<AdvertiseData, AdvertiseData>? {
         val id = KeyVault.keyId(this) ?: return null
         val c = Payload.counterNow()
-        val data = Payload.build(id, c, KeyVault.tag(c))
+        val pxk1 = Payload.build(id, c, KeyVault.tag(c))
+        val versionCode = BuildConfig.VERSION_CODE.coerceIn(0, 0xFFFF)
+        val versionData = Payload.buildVersionData(versionCode, KeyVault.versionMark(c, versionCode))
         compteurEmis = c
-        return AdvertiseData.Builder()
+        val annonce = AdvertiseData.Builder()
             .setIncludeDeviceName(false)
             .setIncludeTxPowerLevel(false)
-            .addManufacturerData(Payload.COMPANY_ID, data)
+            .addManufacturerData(Payload.COMPANY_ID, pxk1)
             .build()
+        val scanRsp = AdvertiseData.Builder()
+            .setIncludeDeviceName(false)
+            .setIncludeTxPowerLevel(false)
+            .addManufacturerData(Payload.COMPANY_ID, pxk1)
+            .addManufacturerData(Payload.COMPANY_ID, versionData)
+            .build()
+        return annonce to scanRsp
     }
 
     @Synchronized
@@ -200,7 +212,8 @@ class BeaconService : Service() {
             val adapter = getSystemService(BluetoothManager::class.java)?.adapter
             if (adapter == null || !adapter.isEnabled) { etat = "Bluetooth éteint"; return }
             val adv = adapter.bluetoothLeAdvertiser ?: run { etat = "émission BLE indisponible"; return }
-            val d = donnees() ?: run { etat = "pas de clé"; return }
+            val payloads = construirePayloads() ?: run { etat = "pas de clé"; return }
+            val (annonce, scanRsp) = payloads
             val cb = object : AdvertisingSetCallback() {
                 override fun onAdvertisingSetStarted(s: AdvertisingSet?, txPower: Int, status: Int) {
                     demarrageEnCours = false
@@ -241,8 +254,8 @@ class BeaconService : Service() {
             }
             callbackActif = cb
             demarrageEnCours = true
-            // advertiseData + scanResponse = même payload PXK1 (sans trou, protocole inchangé)
-            adv.startAdvertisingSet(parametres(), d, d, null, null, cb)
+            // Annonce = PXK1 seul ; scan response = PXK1 + version APK (≤ 31 octets)
+            adv.startAdvertisingSet(parametres(), annonce, scanRsp, null, null, cb)
         } catch (e: SecurityException) {
             demarrageEnCours = false
             etat = "permission Bluetooth manquante"
@@ -267,10 +280,10 @@ class BeaconService : Service() {
                 demarrerEmission()
             } else {
                 try {
-                    val d = donnees() ?: return
+                    val payloads = construirePayloads() ?: return
                     // Basculer sans trou : mise à jour in-place du set existant
-                    s.setAdvertisingData(d)
-                    s.setScanResponseData(d)
+                    s.setAdvertisingData(payloads.first)
+                    s.setScanResponseData(payloads.second)
                     AppJournal.detailed(this, "émission / renouvellement compteur=$compteurEmis keyIdprésent=${KeyVault.hasKey(this)}")
                 } catch (e: SecurityException) {
                     etat = "permission Bluetooth manquante"

@@ -7,12 +7,23 @@
 - `keyId` = SHA-256(clé)[:4] (non secret)
 - `compteur` = floor(unix_time / 30)
 - `HMAC` = HMAC-SHA256(clé, `"PXK1" || compteur`)[:10]
+- **Paquet d'annonce principal** : PXK1 seul (AD 23 octets) — format figé, compatible exe ≤ 1.5.0
+
+## Scan response (APK ≥ 1.6.0)
+
+Deuxième structure AD constructeur `0xFFFF` (8 octets AD) **uniquement** dans la scan response (Active scan Windows), sans toucher au PXK1 ni au paquet principal :
+
+- 4 octets de données : `versionCode` (uint16 big-endian) + marque 2 octets
+- Marque = HMAC-SHA256(clé, `"PXKV" || compteur || versionCode_BE2`)[:2] (intégrité légère, informative)
+- Total scan response = 23 + 8 = **31 octets** (limite legacy)
+- Les vieux PC ignorent la 2ᵉ section (filtre longueur 19) ; les nouveaux la lisent si PXK1 authentifié
 
 ## Vérification PC
 
 - Fenêtres de compteur acceptées : −1 / 0 / +1
 - Anti-rejeu : compteur ≥ dernier compteur accepté
 - Comparaison HMAC en temps constant (`CryptographicOperations.FixedTimeEquals` / `hmac.compare_digest`)
+- Parseur BLE : plusieurs sections constructeur tolérées ; PXK1 = longueur 19 ; version APK = longueur 4
 
 ## Repli
 
