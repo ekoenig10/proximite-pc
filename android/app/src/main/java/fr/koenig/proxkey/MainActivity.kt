@@ -3,19 +3,22 @@ package fr.koenig.proxkey
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
-import android.view.Gravity
 import android.view.WindowManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -37,12 +40,19 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
+    companion object {
+        private const val REQ_PERMISSIONS = 10
+        private const val REQ_ENABLE_BT = 20
+    }
+
     private lateinit var tEtat: TextView
     private lateinit var tDetail: TextView
     private lateinit var swOn: Switch
     private lateinit var bIntervalle: Button
     private lateinit var bTx: Button
     private lateinit var bBatterie: Button
+    private lateinit var bActiverBt: Button
+    private var emissionEnAttenteBt = false
     private val h = Handler(Looper.getMainLooper())
     private val rafraichir = object : Runnable {
         override fun run() { maj(); h.postDelayed(this, 1000) }
@@ -67,6 +77,11 @@ class MainActivity : Activity() {
             text = "Autoriser en arrière-plan (batterie — obligatoire)"
             textSize = 16f
         }
+        bActiverBt = Button(this).apply {
+            text = "Activer le Bluetooth"
+            textSize = 16f
+            visibility = android.view.View.GONE
+        }
         val bOublier = Button(this).apply { text = "Oublier la clé" }
         val bMaj = Button(this).apply { text = "Vérifier les mises à jour" }
         val bSource = Button(this).apply { text = "Source des mises à jour (URL version.json)" }
@@ -79,7 +94,7 @@ class MainActivity : Activity() {
         val bJournalNiv = Button(this).apply { text = "Niveau journal : …" }
         val info = TextView(this).apply {
             textSize = 13f; setPadding(0, pad, 0, 0)
-            text = "v${BuildConfig.VERSION_NAME} — émission ~100 ms / TX HIGH par défaut. " +
+            text = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) — émission ~100 ms / TX HIGH par défaut. " +
                 "Internet : mises à jour (vérif. manuelle ou notification ~12 h, aucune télémétrie). " +
                 "La clé est rangée dans le coffre Android (Keystore) et n'est jamais affichée. " +
                 "Sans exemption batterie Samsung, l'émission est souvent limitée à ~1 annonce/s."
@@ -90,8 +105,8 @@ class MainActivity : Activity() {
             bJournalNiv.text = "Niveau journal : " + AppJournal.level(this).name.lowercase()
         }
         rafraichirNivJournal()
-        // Batterie en évidence juste sous le switch d'émission
-        listOf(tEtat, tDetail, swOn, bBatterie, bIntervalle, bTx, bScan, bManuel, bOublier, bMaj, bSource, swNotifMaj, bJournal, bJournalNiv, info).forEach { col.addView(it) }
+        // Batterie / BT en évidence juste sous le switch d'émission
+        listOf(tEtat, tDetail, swOn, bActiverBt, bBatterie, bIntervalle, bTx, bScan, bManuel, bOublier, bMaj, bSource, swNotifMaj, bJournal, bJournalNiv, info).forEach { col.addView(it) }
         setContentView(ScrollView(this).apply { addView(col) })
 
         swOn.setOnCheckedChangeListener { _, on ->
@@ -100,7 +115,18 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Appairer d'abord avec le PC", Toast.LENGTH_LONG).show()
                 swOn.isChecked = false; return@setOnCheckedChangeListener
             }
-            if (on && !permissionsOk()) { demanderPermissions(); swOn.isChecked = false; return@setOnCheckedChangeListener }
+            if (on && !permissionsOk()) {
+                emissionEnAttenteBt = true
+                demanderPermissions()
+                swOn.isChecked = false
+                return@setOnCheckedChangeListener
+            }
+            if (on && !bluetoothActif()) {
+                emissionEnAttenteBt = true
+                BeaconService.setEnabled(this, true)
+                demarrerActivationBluetooth()
+                return@setOnCheckedChangeListener
+            }
             AppJournal.info(this, if (on) "démarrage émission demandé (UI)" else "arrêt émission demandé (UI)")
             BeaconService.setEnabled(this, on)
             if (on) {
@@ -111,6 +137,7 @@ class MainActivity : Activity() {
                 }
             } else BeaconService.stop(this)
         }
+        bActiverBt.setOnClickListener { demarrerActivationBluetooth() }
         bIntervalle.setOnClickListener {
             val valeurs = BeaconService.INTERVALLES_MS
             val libelles = arrayOf("100 ms (défaut, réactif)", "250 ms", "1 s (économie)")
@@ -327,13 +354,113 @@ class MainActivity : Activity() {
         maj()
     }
 
-    private fun permissionsOk(): Boolean =
-        checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+    private fun permissionsOk(): Boolean {
+        val advertise = checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+        val connect = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        return advertise && connect
+    }
 
     private fun demanderPermissions() {
-        val manquantes = listOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.POST_NOTIFICATIONS)
-            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (manquantes.isNotEmpty()) requestPermissions(manquantes.toTypedArray(), 10)
+        val manquantes = listOf(
+            Manifest.permission.BLUETOOTH_ADVERTISE,
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (manquantes.isNotEmpty()) requestPermissions(manquantes.toTypedArray(), REQ_PERMISSIONS)
+    }
+
+    private fun bluetoothActif(): Boolean {
+        return try {
+            getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+        } catch (e: SecurityException) {
+            AppJournal.info(this, "lecture état BT refusée (permission)")
+            false
+        }
+    }
+
+    private fun demarrerActivationBluetooth(intentEchoue: Boolean = false) {
+        val action = BluetoothEnableDecision.decide(
+            apiLevel = Build.VERSION.SDK_INT,
+            advertiseAccordee = checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED,
+            connectAccordee = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED,
+            bluetoothActif = bluetoothActif(),
+            intentActivationEchoue = intentEchoue,
+        )
+        when (action) {
+            BluetoothEnableAction.DemanderPermissions -> {
+                AppJournal.info(this, "BT : permissions manquantes → demande")
+                Toast.makeText(this, "Autorisez Bluetooth (émission et connexion) pour activer le signal", Toast.LENGTH_LONG).show()
+                demanderPermissions()
+            }
+            BluetoothEnableAction.DemanderActivation -> {
+                AppJournal.info(this, "BT : dialogue système d'activation")
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_ENABLE_BT)
+                } catch (e: ActivityNotFoundException) {
+                    AppJournal.info(this, "BT : intent activation introuvable → réglages")
+                    demarrerActivationBluetooth(intentEchoue = true)
+                } catch (e: SecurityException) {
+                    AppJournal.info(this, "BT : SecurityException sur activation → réglages")
+                    demarrerActivationBluetooth(intentEchoue = true)
+                }
+            }
+            BluetoothEnableAction.OuvrirReglages -> {
+                AppJournal.info(this, "BT : ouverture des réglages Bluetooth")
+                Toast.makeText(this, "Activez le Bluetooth dans les réglages, puis revenez ici", Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                } catch (e: ActivityNotFoundException) {
+                    AppJournal.info(this, "BT : réglages Bluetooth introuvables")
+                    Toast.makeText(this, "Impossible d'ouvrir les réglages Bluetooth", Toast.LENGTH_LONG).show()
+                }
+            }
+            BluetoothEnableAction.Rien -> {
+                if (BeaconService.isEnabled(this)) BeaconService.start(this)
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_ENABLE_BT) return
+        if (resultCode == RESULT_OK || bluetoothActif()) {
+            AppJournal.info(this, "BT : activation acceptée")
+            emissionEnAttenteBt = false
+            if (BeaconService.isEnabled(this)) BeaconService.start(this)
+            else if (KeyVault.hasKey(this) && permissionsOk()) {
+                BeaconService.setEnabled(this, true)
+                BeaconService.start(this)
+            }
+            maj()
+        } else {
+            AppJournal.info(this, "BT : activation refusée → réglages")
+            Toast.makeText(this, "Bluetooth non activé : ouverture des réglages", Toast.LENGTH_LONG).show()
+            demarrerActivationBluetooth(intentEchoue = true)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_PERMISSIONS) return
+        if (!permissionsOk()) {
+            AppJournal.info(this, "BT : permissions refusées")
+            Toast.makeText(this, "Permissions Bluetooth requises pour émettre le signal", Toast.LENGTH_LONG).show()
+            emissionEnAttenteBt = false
+            return
+        }
+        AppJournal.info(this, "BT : permissions accordées")
+        if (emissionEnAttenteBt || BeaconService.isEnabled(this)) {
+            if (!bluetoothActif()) demarrerActivationBluetooth()
+            else {
+                emissionEnAttenteBt = false
+                BeaconService.setEnabled(this, true)
+                BeaconService.start(this)
+            }
+        }
+        maj()
     }
 
     private fun exclusionBatterie(): Boolean =
@@ -362,6 +489,9 @@ class MainActivity : Activity() {
         }
         val fmt = SimpleDateFormat("HH:mm:ss", Locale.FRANCE)
         val maj = if (BeaconService.derniereMaj > 0) fmt.format(Date(BeaconService.derniereMaj)) else "—"
+        val btOn = bluetoothActif()
+        val btEteint = BeaconService.etat.contains("Bluetooth éteint", ignoreCase = true) ||
+            (BeaconService.isEnabled(this) && !btOn)
         tDetail.text = buildString {
             append("État : ${BeaconService.etat}\n")
             append("Clé : ${if (cle) "identifiant ${KeyVault.keyIdHex(this@MainActivity)}" else "aucune"}\n")
@@ -369,7 +499,11 @@ class MainActivity : Activity() {
             append("Mises à jour depuis le démarrage : ${BeaconService.majCount}\n")
             append("Batterie : ${if (niveau >= 0) "$niveau %" else "?"}\n")
             append("Exclusion optimisation batterie : ${if (exclusionBatterie()) "oui" else "NON (à autoriser)"}\n")
-            append("Bluetooth (permission émission) : ${if (permissionsOk()) "accordée" else "à accorder"}")
+            append("Bluetooth : ${when {
+                !permissionsOk() -> "permissions à accorder"
+                !btOn -> "éteint"
+                else -> "allumé"
+            }}")
         }
         if (swOn.isChecked != BeaconService.isEnabled(this)) swOn.isChecked = BeaconService.isEnabled(this)
         bIntervalle.text = "Intervalle d'émission : ${BeaconService.libelleIntervalle(BeaconService.intervalleMs(this))}"
@@ -378,6 +512,8 @@ class MainActivity : Activity() {
             "Arrière-plan batterie : OK (ouvrir les réglages)"
         else
             "Autoriser en arrière-plan (batterie — obligatoire)"
+        bActiverBt.visibility = if (btEteint || !btOn && BeaconService.isEnabled(this))
+            android.view.View.VISIBLE else android.view.View.GONE
     }
 
     /** Consultation + export du journal (partage texte / presse-papiers, sans permission réseau). */
