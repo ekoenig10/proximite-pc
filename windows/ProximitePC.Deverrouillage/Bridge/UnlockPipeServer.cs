@@ -17,16 +17,25 @@ public sealed class UnlockPipeServer : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly byte[] _pipeKey;
     private readonly Func<bool> _isSessionLocked;
+    private readonly string _pipeName;
     private Task? _acceptLoop;
     private DateTimeOffset _lastProche = DateTimeOffset.MinValue;
     private readonly object _gate = new();
 
-    public UnlockPipeServer(byte[] pipeKey32, Func<bool>? isSessionLocked = null)
+    /// <param name="pipeName">
+    /// Nom du pipe (défaut production). Les tests doivent passer un nom unique
+    /// pour ne pas entrer en conflit avec un ProximitePC.exe live.
+    /// </param>
+    public UnlockPipeServer(byte[] pipeKey32, Func<bool>? isSessionLocked = null, string? pipeName = null)
     {
         if (pipeKey32.Length != 32) throw new ArgumentException("32 octets", nameof(pipeKey32));
         _pipeKey = (byte[])pipeKey32.Clone();
         _isSessionLocked = isSessionLocked ?? IsWorkstationLocked;
+        _pipeName = string.IsNullOrWhiteSpace(pipeName) ? UnlockConstants.PipeName : pipeName;
     }
+
+    /// <summary>Nom du pipe utilisé par ce serveur (prod ou isolé tests).</summary>
+    public string PipeName => _pipeName;
 
     /// <summary>Charge la clé scellée côté utilisateur (%APPDATA%\ble-proximite\cle-pipe.dpapi).</summary>
     public static UnlockPipeServer FromUserSealedKey(Func<bool>? isSessionLocked = null)
@@ -87,7 +96,7 @@ public sealed class UnlockPipeServer : IAsyncDisposable
             {
                 var security = CreatePipeSecurity();
                 using var server = NamedPipeServerStreamAcl.Create(
-                    UnlockConstants.PipeName,
+                    _pipeName,
                     PipeDirection.Out,
                     1,
                     PipeTransmissionMode.Message,
