@@ -41,14 +41,17 @@ public sealed class ProximityRuntime
     private long _measureUniqueCount;
     private long _measureDupCount;
     private double _measureStartT = double.NaN;
+    private readonly ApkVersionStore _apkVersionStore;
 
-    public ProximityRuntime(IBleAdvertisementSource ble, Journal journal, ProximitySettings settings, PxkVerifier verifier)
+    public ProximityRuntime(IBleAdvertisementSource ble, Journal journal, ProximitySettings settings, PxkVerifier verifier,
+        ApkVersionStore? apkVersionStore = null)
     {
         _ble = ble;
         _journal = journal;
         _settings = settings;
         _engine = new ProximityEngine(settings);
         _verifier = verifier;
+        _apkVersionStore = apkVersionStore ?? new ApkVersionStore();
         _controller = CreateController();
         _ble.Advertisement += OnAdvertisement;
         _ble.StatusChanged += OnScannerStatus;
@@ -59,6 +62,7 @@ public sealed class ProximityRuntime
     public ProximityEngine Engine => _engine;
     public ActionController Controller => _controller;
     public AdvertisementDeduper Deduper => _deduper;
+    public ApkVersionStore ApkVersions => _apkVersionStore;
     public ProximitySettings Settings
     {
         get => _settings;
@@ -282,6 +286,17 @@ public sealed class ProximityRuntime
         {
             lock (_authLock) _lastAuthT = a.T;
             if (_measureRateSec is not null) Interlocked.Increment(ref _measureAuthCount);
+
+            if (a.ApkVersionRaw is { Length: PxkApkVersion.DataLength } raw
+                && v.TryReadApkVersionCode(raw, v.LastCounter, out var apkCode))
+            {
+                _apkVersionStore.ReportDetected(apkCode);
+            }
+            else if (a.IsScanResponse)
+            {
+                // Scan response PXK1 authentifiée sans section version → ancienne APK
+                _apkVersionStore.ReportLegacy();
+            }
 
             var dedup = _deduper.ConsiderPayload(a.Pxk, a.T);
             bool dup = dedup == DedupOutcome.DuplicateIgnored;

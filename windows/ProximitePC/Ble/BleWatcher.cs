@@ -4,13 +4,14 @@ using Windows.Storage.Streams;
 
 namespace ProximitePC.Ble;
 
-/// <summary>Une annonce recue. <see cref="Pxk"/> est renseigne si elle contient des donnees constructeur 0xFFFF.</summary>
+/// <summary>Une annonce recue. <see cref="Pxk"/> = section constructeur 19 octets ; <see cref="ApkVersionRaw"/> = 4 octets optionnels (scan response ≥ 1.6.0).</summary>
 public readonly record struct BleAdvertisement(
     ulong Address,
     short Rssi,
     byte[]? Pxk,
     double T,
-    bool IsScanResponse = false);
+    bool IsScanResponse = false,
+    byte[]? ApkVersionRaw = null);
 
 /// <summary>
 /// Enveloppe de BluetoothLEAdvertisementWatcher :
@@ -132,9 +133,8 @@ public sealed class BleWatcher : IBleAdvertisementSource
         try
         {
             TotalReceived++;
-            byte[]? pxk = null;
-            // Parcourir TOUTES les sections manufacturer : pas de dedoublonnage,
-            // pas d'ignore si deux annonces identiques se suivent.
+            var sections = new List<byte[]>();
+            // Plusieurs sections 0xFFFF possibles (PXK1 19 + version 4) : ne pas s'arrêter à la première.
             foreach (var md in args.Advertisement.ManufacturerData)
             {
                 if (md.CompanyId != PxkCompany) continue;
@@ -142,10 +142,10 @@ public sealed class BleWatcher : IBleAdvertisementSource
                 var bytes = new byte[buf.Length];
                 using (var reader = DataReader.FromBuffer(buf))
                     reader.ReadBytes(bytes);
-                pxk = bytes;
-                TotalPxkPayloads++;
-                break;
+                sections.Add(bytes);
             }
+            Engine.PxkApkVersion.ExtractSections(sections, out var pxk, out var versionRaw);
+            if (pxk is not null) TotalPxkPayloads++;
             bool scanRsp = false;
             try { scanRsp = args.IsScanResponse; }
             catch { /* API absente sur builds anciennes */ }
@@ -154,7 +154,8 @@ public sealed class BleWatcher : IBleAdvertisementSource
                 args.RawSignalStrengthInDBm,
                 pxk,
                 Engine.MonoClock.Now,
-                scanRsp));
+                scanRsp,
+                versionRaw));
         }
         catch
         {

@@ -30,7 +30,10 @@ public partial class MainWindow : Window
     private LiveUpdateHost? _updateHost;
     private DispatcherTimer? _autoUpdateTimer;
     private DateTime? _lastUpdateCheckUtc;
-    private int? _apresMajOldPid;
+    private int? _latestApkCode;
+    private string? _latestApkName;
+    private bool _latestApkVerified;
+    private bool _apkCheckInFlight;
 
     private ProximitySettings _settings;
     private volatile PxkVerifier _verifier;
@@ -105,6 +108,7 @@ public partial class MainWindow : Window
         _deverrouillageRefreshTimer.Start();
         InitAutoUpdater();
         ApplyUpdatePanel();
+        ApplyApkVersionPanel();
         UpdateModeBadge();
         JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Info ? 0 : 1;
         JournalCategoryCombo.SelectedIndex = 0;
@@ -153,19 +157,9 @@ public partial class MainWindow : Window
                 mt.Start();
             }
             if (_capturePath is not null) ScheduleCapture();
-            if (_apresMajOldPid is int oldPid && _updateHost is not null)
-            {
-                try
-                {
-                    AutoUpdater.WriteStartupAck(_updateHost.UpdateDirectory, oldPid);
-                    _journal.Info(LogCategory.Sys, $"auto-maj : accusé démarré OK (ancien pid={oldPid})");
-                }
-                catch (Exception ex)
-                {
-                    _journal.Exception("auto-maj accusé", ex);
-                }
-            }
+            // Accusé --apres-maj : écrit dans App.OnStartup avant le mutex (plus ici).
             ScheduleAutoUpdateLoop();
+            _ = RefreshApkLatestAsync();
         };
         Closing += OnClosing;
     }
@@ -173,8 +167,6 @@ public partial class MainWindow : Window
     private void ParseCommandLine()
     {
         var args = Environment.GetCommandLineArgs();
-        if (AutoUpdater.TryParseApresMaj(args, out var oldPid))
-            _apresMajOldPid = oldPid;
         for (int i = 1; i < args.Length; i++)
         {
             if (args[i] == "--capture" && i + 1 < args.Length) _capturePath = args[++i];
@@ -264,6 +256,7 @@ public partial class MainWindow : Window
         MainWindowUiBinder.ApplyStatus(vm, StateText, DetailText, ScannerText, StateDot,
             StSignal, StStability, StLockCountdown, StRate, StLast, StMinMax, StMean, StSlope,
             StConfirm, StAuth, AuthIcon, StSource, StSilence, StRejects, StDevices, StTotal);
+        ApplyApkVersionPanel();
         DrawGraph(snap, now);
     }
 
@@ -549,6 +542,62 @@ public partial class MainWindow : Window
         MainWindowUiBinder.ApplyUpdatePanel(
             UpdateUiService.BuildPanel(_settings, _lastUpdateCheckUtc, _autoUpdater?.PendingReadyVersion),
             UpdateButton, VersionText);
+
+    private void ApplyApkVersionPanel()
+    {
+        var view = ApkVersionStatus.Decide(new ApkVersionInputs(
+            _runtime.ApkVersions.Kind,
+            _runtime.ApkVersions.VersionCode,
+            _latestApkCode,
+            _latestApkName,
+            _latestApkVerified));
+        ApkVersionText.Text = view.Ligne;
+        ApkVersionDot.Fill = view.Tone switch
+        {
+            ApkStatusTone.Vert => UiBrushes.Green,
+            ApkStatusTone.Orange => UiBrushes.Amber,
+            _ => UiBrushes.Gray,
+        };
+        ApkVersionCheckButton.Content = (!_latestApkVerified || view.Decision == ApkUpdateDecision.ADeterminer)
+            ? "Vérifier"
+            : "Vérifier maintenant";
+    }
+
+    private async void ApkVersionCheck_Click(object sender, RoutedEventArgs e) =>
+        await RefreshApkLatestAsync().ConfigureAwait(true);
+
+    private async Task RefreshApkLatestAsync()
+    {
+        if (_apkCheckInFlight) return;
+        _apkCheckInFlight = true;
+        try
+        {
+            if (!UpdateConfig.IsConfigured(_settings))
+            {
+                _latestApkVerified = false;
+                _latestApkCode = null;
+                _latestApkName = null;
+                ApplyApkVersionPanel();
+                return;
+            }
+            var info = await ApkLatestChecker.FetchAsync(_settings).ConfigureAwait(true);
+            _latestApkCode = info.VersionCode;
+            _latestApkName = info.VersionName;
+            _latestApkVerified = true;
+            _journal.Info(LogCategory.Sys,
+                $"APK dernière disponible : {info.VersionName} ({info.VersionCode})");
+        }
+        catch (Exception ex)
+        {
+            _latestApkVerified = false;
+            _journal.Info(LogCategory.Sys, "APK version.json inaccessible : " + ex.Message);
+        }
+        finally
+        {
+            _apkCheckInFlight = false;
+            ApplyApkVersionPanel();
+        }
+    }
 
     private void AutoUpdate_Click(object sender, RoutedEventArgs e)
     {

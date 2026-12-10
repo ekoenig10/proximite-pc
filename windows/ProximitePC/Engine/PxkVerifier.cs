@@ -124,6 +124,14 @@ public sealed class PxkVerifier
         }
     }
 
+    /// <summary>Vérifie la marque version APK (informative) avec la clé courante et le dernier compteur accepté.</summary>
+    public bool TryReadApkVersionCode(ReadOnlySpan<byte> versionRaw, long counter, out int versionCode)
+    {
+        versionCode = 0;
+        if (_key is null) return false;
+        return PxkApkVersion.TryParse(versionRaw, _key, counter, out versionCode);
+    }
+
     private PxkStatus Reject(PxkStatus status, string reason)
     {
         Rejects++;

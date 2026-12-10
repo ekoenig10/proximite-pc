@@ -263,6 +263,14 @@
                     <Border Style="{StaticResource SectionDivider}"/>
 
                     <TextBlock Text="Application Android" Style="{StaticResource SectionTitle}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Ellipse x:Name="ApkVersionDot" Width="10" Height="10" Fill="#8E98AD" VerticalAlignment="Top" Margin="0,4,8,0"/>
+                        <TextBlock x:Name="ApkVersionText" TextWrapping="Wrap"
+                                   Text="Version installée : non détectée (téléphone non vu) — dernière version : non vérifiée — Mise à jour : à déterminer"/>
+                    </StackPanel>
+                    <Button x:Name="ApkVersionCheckButton" Content="Vérifier" HorizontalAlignment="Left" Margin="0,0,0,10"
+                            Click="ApkVersionCheck_Click"
+                            ToolTip="Relance la lecture de version.json (dernière APK disponible)"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
