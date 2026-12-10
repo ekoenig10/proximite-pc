@@ -95,10 +95,8 @@ public class ReplayTests
     [Fact]
     public void La_tendance_descendante_raccourcit_la_confirmation()
     {
-        // Chute nette : assis puis bascule a -90. Fenetre courte pour que le quantile bas
-        // passe vite sous LOIN ; la pente (medianes recente vs anterieure) raccourcit alors
-        // la confirmation.
-        static double? Signal(double t) => t < 40 ? -60.0 : -90.0;
+        // Descente progressive : p75 sous Loin pendant que la pente est encore visible
+        // (un saut instantané -60→-90 ne laisse plus de pente une fois la fenêtre p75 remplie).
         var avec = new ProximitySettings
         {
             EntreeProche = -55, SortieProche = -58, Loin = -70,
@@ -110,12 +108,19 @@ public class ReplayTests
             FenetreSec = 3, ConfirmLoinSec = 10, ConfirmTendanceSec = 2, PenteTendance = -50,
         };
 
-        var ticksAvec = Replay(Signal, 70, settings: avec);
-        var ticksSans = Replay(Signal, 70, settings: sans);
+        static double? Descent(double t)
+        {
+            if (t < 8) return -56;
+            double rssi = -56 - (t - 8) * 4; // ~−4 dB/s
+            return rssi < -95 ? -95 : Math.Round(rssi);
+        }
+
+        var ticksAvec = Replay(Descent, 40, sampleEvery: 0.25, settings: avec);
+        var ticksSans = Replay(Descent, 40, sampleEvery: 0.25, settings: sans);
 
         double tAvec = FirstTime(ticksAvec, s => s.Decision == Decision.Loin)!.Value;
         double tSans = FirstTime(ticksSans, s => s.Decision == Decision.Loin)!.Value;
-        Assert.True(tAvec < tSans - 2, $"avec tendance {tAvec}, sans {tSans}");
+        Assert.True(tAvec < tSans - 1.5, $"avec tendance {tAvec}, sans {tSans}");
         Assert.Contains(ticksAvec, x => x.Snap.TendanceDescendante && x.Snap.ConfirmRequis <= 2.01);
     }
 
@@ -139,15 +144,16 @@ public class ReplayTests
     }
 
     [Fact]
-    public void Silence_donne_PERDU_jamais_decision_LOIN()
+    public void Silence_apres_PROCHE_donne_PERDU_avec_decision_LOIN()
     {
+        // Accord 10/12 : pas de signal = LOIN (verrouillage côté ActionController si seenClose).
         var assis = Assis(3);
         var ticks = Replay(t => t < 30 ? assis(t) : null, 70);
         double perdu = FirstTime(ticks, s => s.Etat == ProximityState.Perdu)!.Value;
         Assert.InRange(perdu, 30 + 8, 30 + 9.5);
-        // Un trou de réception = absence de données, jamais LOIN (pas de verrouillage).
-        Assert.DoesNotContain(ticks, x => x.Snap.Decision == Decision.Loin);
+        Assert.Equal(Decision.Loin, ticks.First(x => x.T >= perdu).Snap.Decision);
         Assert.Equal(ProximityState.Perdu, ticks[^1].Snap.Etat);
+        Assert.Equal(Decision.Loin, ticks[^1].Snap.Decision);
     }
 
     [Fact]

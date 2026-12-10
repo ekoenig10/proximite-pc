@@ -16,12 +16,11 @@ public class AntiFalseLoinTests
     };
 
     [Fact]
-    public void Incident_22h23_trou_puis_deux_annonces_faibles_jamais_LOIN()
+    public void Incident_22h23_trou_8s_apres_PROCHE_devient_LOIN_par_silence()
     {
-        // Chronologie pilote : PROCHE → trou ~8 s (PERDU) → −95 → −91 → confirm aurait donné LOIN n=2.
+        // Ancien anti-faux-LOIN : trou ≠ LOIN. Accord 10/12 : silence ≥ PerduApresSec = LOIN.
         var eng = new ProximityEngine(PilotSettings(), startTime: 0);
         double t = 0;
-        // Assis à côté du PC : signal typique collé / bureau (≥ entrée −72)
         for (; t <= 30; t += 1.0)
         {
             eng.AddSample(t, -68);
@@ -29,27 +28,18 @@ public class AntiFalseLoinTests
         }
         Assert.Equal(Decision.Proche, eng.Evaluate(30).Decision);
 
-        // Trou de réception 8 s (aucune annonce) — ne doit PAS remplir la confirmation LOIN
-        for (t = 31; t <= 38; t += 0.5)
+        EngineSnapshot? perduLoin = null;
+        for (t = 31; t <= 40; t += 0.5)
         {
             var gap = eng.Evaluate(t);
-            Assert.NotEqual(Decision.Loin, gap.Decision);
-            Assert.True(gap.Etat is ProximityState.Hesitant or ProximityState.Perdu or ProximityState.Proche);
+            if (gap.Etat == ProximityState.Perdu && gap.Decision == Decision.Loin)
+            {
+                perduLoin = gap;
+                break;
+            }
         }
-        var perdu = eng.Evaluate(38.5);
-        Assert.Equal(ProximityState.Perdu, perdu.Etat);
-        Assert.NotEqual(Decision.Loin, perdu.Decision);
-
-        // Reprise : 1 annonce −95 puis 1 annonce −91 (n=2, p75≈−93) — JAMAIS LOIN
-        eng.AddSample(39.0, -95);
-        Assert.NotEqual(Decision.Loin, eng.Evaluate(39.0).Decision);
-        eng.AddSample(42.0, -91);
-        for (t = 42.0; t <= 50; t += 0.5)
-        {
-            var snap = eng.Evaluate(t);
-            Assert.False(snap.Decision == Decision.Loin || snap.Etat == ProximityState.Loin,
-                $"faux LOIN à t={t:0.0} n={snap.AnnoncesFenetre} confirm={snap.ConfirmEcoule:0.0}/{snap.ConfirmRequis:0.0}");
-        }
+        Assert.NotNull(perduLoin);
+        Assert.True(perduLoin!.SilenceSec >= PilotSettings().PerduApresSec - 0.1);
     }
 
     [Fact]
@@ -101,7 +91,7 @@ public class AntiFalseLoinTests
     }
 
     [Fact]
-    public void Trou_reception_gele_et_raz_la_confirmation_LOIN()
+    public void Trou_reception_ne_raz_pas_la_confirmation_LOIN()
     {
         var eng = new ProximityEngine(PilotSettings(), startTime: 0);
         for (double t = 0; t <= 5; t += 0.5)
@@ -109,7 +99,6 @@ public class AntiFalseLoinTests
             eng.AddSample(t, -65);
             eng.Evaluate(t);
         }
-        // Début de descente dense (fenêtre fiable)
         for (double t = 5.5; t <= 12; t += 0.4)
         {
             eng.AddSample(t, -92);
@@ -119,9 +108,9 @@ public class AntiFalseLoinTests
         Assert.True(mid.SousLoin || mid.ConfirmEcoule > 0 || mid.Decision == Decision.Loin,
             $"attendu sousLoin/confirm, got sous={mid.SousLoin} confirm={mid.ConfirmEcoule} d={mid.Decision}");
 
-        // Trou > 1,5 s sans annonce → RAZ confirmation
+        // Trou > 1,5 s : confirmation conservée (pas RAZ) ; peut déjà être LOIN.
         var afterGap = eng.Evaluate(14.0);
-        Assert.Equal(0, afterGap.ConfirmEcoule);
-        Assert.NotEqual(Decision.Loin, afterGap.Decision);
+        Assert.True(afterGap.ConfirmEcoule > 0 || afterGap.Decision == Decision.Loin,
+            $"confirm perdue après trou : confirm={afterGap.ConfirmEcoule} d={afterGap.Decision}");
     }
 }

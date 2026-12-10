@@ -33,7 +33,9 @@ public sealed record EngineSnapshot(
     double ConfirmEcoule,
     double ConfirmRequis,
     bool TendanceDescendante,
-    int HampelRejects = 0);
+    int HampelRejects = 0,
+    /// <summary>Raison lisible quand Decision=LOIN (silence ou p75 intermittent).</summary>
+    string? RaisonLoin = null);
 
 /// <summary>Horloge monotone en secondes (independante de l'heure murale).</summary>
 public static class MonoClock
@@ -42,8 +44,9 @@ public static class MonoClock
 }
 
 /// <summary>
-/// Moteur de proximite : Hampel + p75, retour PROCHE quasi immédiat (1–2 annonces ≥ entrée),
-/// confirmation LOIN avec couverture minimale (pas de LOIN sur trou de réception).
+/// Moteur de proximite : Hampel + p75, retour PROCHE quasi immédiat (1 annonce ≥ entrée après LOIN),
+/// confirmation LOIN sur p75 &lt; seuil Loin pendant ConfirmLoinSec (annonces intermittentes OK),
+/// silence ≥ PerduApresSec → décision LOIN si le téléphone a déjà été vu PROCHE.
 /// Thread-safe.
 /// </summary>
 public sealed class ProximityEngine
@@ -51,15 +54,15 @@ public sealed class ProximityEngine
     public const double RetentionSec = 120.0;
     public const double RechercheSec = 5.0;
     public const double FastProcheWindowSec = 2.0;
-    /// <summary>1re annonce authentifiée au-dessus de l'entrée suffit pour revenir PROCHE.</summary>
+    /// <summary>1re annonce authentifiée au-dessus de l'entrée suffit pour revenir PROCHE depuis LOIN.</summary>
     public const int FastProcheMinCount = 1;
-    /// <summary>Minimum d'échantillons authentifiés dans la fenêtre de décision LOIN.</summary>
+    /// <summary>Historique (doc) : ancien min. d'échantillons ; plus exigé pour confirmer LOIN.</summary>
     public const int MinLoinSamples = 6;
-    /// <summary>Couverture temporelle minimale de la fenêtre LOIN.</summary>
+    /// <summary>Historique (doc) : ancienne couverture minimale ; plus exigée.</summary>
     public const double MinLoinCoverageSec = 4.5;
-    /// <summary>Un trou &gt; cette durée gèle / RAZ la confirmation LOIN (absence ≠ LOIN).</summary>
+    /// <summary>Historique : ancien max trou ; un trou n'annule plus la confirmation LOIN.</summary>
     public const double MaxGapInWindowSec = 1.5;
-    /// <summary>Garde « PROCHE récent » : LOIN exige baisse franche + pente + couverture.</summary>
+    /// <summary>Garde « PROCHE récent » : clôture LOIN exige aussi p75 &lt; Loin (pas un creux isolé).</summary>
     public const double RecentProcheGuardSec = 60.0;
 
     private readonly object _lock = new();
@@ -125,21 +128,20 @@ public sealed class ProximityEngine
 
             double? silence = _lastT is null ? null : now - _lastT.Value;
             bool absent = _lastT is null || silence > s.PerduApresSec;
-            bool gapFreeze = silence is not null && silence.Value > MaxGapInWindowSec;
 
-            // Un trou de réception = absence de données, jamais LOIN : RAZ confirmation.
-            if (gapFreeze || absent)
+            // Fenêtre glissante ConfirmLoinSec : p75 des annonces authentifiées reçues (trous ignorés).
+            double confirmWin = Math.Max(s.ConfirmLoinSec, s.FenetreSec);
+            var cT = new List<double>();
+            var cV = new List<double>();
+            foreach (var (t, r) in _samples)
             {
-                _belowSince = null;
-                _confirmNeeded = null;
-                if (_decision == Decision.Loin)
-                    _decision = Decision.Hesitant;
+                if (now - t <= confirmWin && t <= now + 0.001)
+                {
+                    cT.Add(t);
+                    cV.Add(r);
+                }
             }
 
-            // Marge pour que span (dernier−premier) puisse atteindre MinLoinCoverageSec
-            // malgré une grille d'annonces espacées (ex. 0,4 s).
-            double decisionWin = Math.Max(Math.Max(s.FenetreSec, s.ConfirmLoinSec), MinLoinCoverageSec)
-                + MaxGapInWindowSec;
             var wT = new List<double>();
             var wV = new List<double>();
             foreach (var (t, r) in _samples)
@@ -148,17 +150,6 @@ public sealed class ProximityEngine
                 {
                     wT.Add(t);
                     wV.Add(r);
-                }
-            }
-
-            var dT = new List<double>();
-            var dV = new List<double>();
-            foreach (var (t, r) in _samples)
-            {
-                if (now - t <= decisionWin && t <= now + 0.001)
-                {
-                    dT.Add(t);
-                    dV.Add(r);
                 }
             }
 
@@ -174,41 +165,43 @@ public sealed class ProximityEngine
                     else hautVals.Add(wV[i]);
                 }
                 if (hautVals.Count == 0) hautVals = wV;
-
-                // Estimation : p75 (jamais la moyenne).
                 haut = Stats.Quantile(hautVals, ProximitySettings.QuantileHaut);
             }
 
             double? p75Loin = null;
-            if (!absent && dV.Count > 0)
+            if (cV.Count > 0)
             {
-                var dFlags = HampelFilter.Outliers(dV);
+                var cFlags = HampelFilter.Outliers(cV);
                 var loinVals = new List<double>();
-                for (int i = 0; i < dV.Count; i++)
+                for (int i = 0; i < cV.Count; i++)
                 {
-                    if (!dFlags[i]) loinVals.Add(dV[i]);
+                    if (!cFlags[i]) loinVals.Add(cV[i]);
                 }
-                if (loinVals.Count == 0) loinVals = dV;
-                // LOIN : médiane (jamais la moyenne). p75 servi pour la garde « PROCHE récent ».
+                if (loinVals.Count == 0) loinVals = cV;
+                // Affichage / hystérésis : médiane ; décision LOIN : p75.
                 bas = Stats.Median(loinVals);
                 p75Loin = Stats.Quantile(loinVals, ProximitySettings.QuantileHaut);
 
-                var recent = new List<double>();
-                var before = new List<double>();
-                foreach (var (t, r) in _samples)
+                if (!absent)
                 {
-                    double age = now - t;
-                    if (age <= 1.5) recent.Add(r);
-                    else if (age is > 4 and <= 8) before.Add(r);
+                    var recent = new List<double>();
+                    var before = new List<double>();
+                    foreach (var (t, r) in _samples)
+                    {
+                        double age = now - t;
+                        if (age <= 1.5) recent.Add(r);
+                        else if (age is > 4 and <= 8) before.Add(r);
+                    }
+                    if (recent.Count >= 2 && before.Count >= 2)
+                        pente = (Stats.Median(recent) - Stats.Median(before)) / 5.0;
                 }
-                if (recent.Count >= 2 && before.Count >= 2)
-                    pente = (Stats.Median(recent) - Stats.Median(before)) / 5.0;
             }
 
             bool trendDown = pente is not null && pente.Value <= s.PenteTendance;
             bool recherche = _lastT is null && now - _t0 <= RechercheSec;
             bool sousLoin = false;
             double elapsed = 0, needed = s.ConfirmLoinSec;
+            string? raisonLoin = null;
 
             int fastProcheHits = 0;
             if (!absent)
@@ -221,39 +214,28 @@ public sealed class ProximityEngine
             }
             bool fastProche = fastProcheHits >= FastProcheMinCount;
 
-            bool windowReliable = IsLoinWindowReliable(dT, now);
-            bool recentProche = _lastProcheT is not null && now - _lastProcheT.Value <= RecentProcheGuardSec;
+            // Retour PROCHE : p75 fenêtre affichage ≥ entrée ; depuis LOIN, 1 annonce forte suffit.
+            bool goProche = !absent && (
+                (haut is not null && haut.Value >= s.EntreeProche) ||
+                (_decision == Decision.Loin && fastProche));
 
             if (!recherche)
             {
-                // Absence / trou : jamais « sous LOIN ».
-                bool weakEnough = !absent && !gapFreeze && windowReliable
-                    && bas is not null && bas.Value < s.Loin;
-
-                // Démarrage confirmation (PROCHE récent) : médiane sous loin + pente.
-                // Clôture LOIN : p75 aussi sous loin (fenêtre pleine, pas un creux isolé).
-                bool startOk = weakEnough;
-                if (startOk && recentProche && _belowSince is null && !trendDown)
-                    startOk = false;
-
-                sousLoin = startOk && !fastProche;
-                if (sousLoin)
+                if (absent)
                 {
-                    if (_belowSince is null)
+                    // Silence ≥ PerduApresSec : décision LOIN si déjà vu PROCHE (sinon Hésitant).
+                    // Un trou n'est pas une RAZ : on ne touche pas _belowSince ici de façon bloquante.
+                    if (_lastProcheT is not null)
                     {
-                        _belowSince = now;
-                        // Figée au démarrage : la pente ne doit pas rallonger une confirm déjà ouverte.
-                        double n = (!absent && trendDown && !recentProche) ? s.ConfirmTendanceSec : s.ConfirmLoinSec;
-                        if (recentProche) n = Math.Max(n, s.ConfirmLoinSec);
-                        _confirmNeeded = n;
+                        _decision = Decision.Loin;
+                        double sil = silence ?? s.PerduApresSec;
+                        raisonLoin =
+                            $"LOIN confirmé : silence {sil:0.0} s sans annonce authentifiée";
                     }
-                    elapsed = now - _belowSince.Value;
-                    needed = _confirmNeeded ?? s.ConfirmLoinSec;
-                    bool p75Ok = !recentProche || (p75Loin is not null && p75Loin.Value < s.Loin);
-                    if (elapsed >= needed && p75Ok) _decision = Decision.Loin;
-                    else if (_decision == Decision.Proche) _decision = Decision.Hesitant;
+                    _belowSince = null;
+                    _confirmNeeded = null;
                 }
-                else if (fastProche || (!absent && haut is not null && haut.Value >= s.EntreeProche))
+                else if (goProche)
                 {
                     _decision = Decision.Proche;
                     _belowSince = null;
@@ -262,15 +244,77 @@ public sealed class ProximityEngine
                 }
                 else
                 {
-                    _belowSince = null;
-                    _confirmNeeded = null;
-                    if (_decision == Decision.Proche && haut is not null && haut.Value < s.SortieProche)
-                        _decision = Decision.Hesitant;
+                    // p75 des annonces reçues sur ConfirmLoinSec (fenêtre glissante).
+                    // Absence partielle = pas de remise à zéro (le timer continue).
+                    bool p75SousLoin = p75Loin is not null && p75Loin.Value < s.Loin;
+
+                    if (p75SousLoin)
+                    {
+                        // Plus de garde « pente obligatoire si PROCHE récent » : p75 &lt; Loin
+                        // sur ConfirmLoinSec suffit (trous autorisés). La pente raccourcit seulement.
+                        sousLoin = true;
+                        if (_belowSince is null)
+                        {
+                            _belowSince = now;
+                            _confirmNeeded = trendDown ? s.ConfirmTendanceSec : s.ConfirmLoinSec;
+                        }
+                        else if (trendDown && (_confirmNeeded ?? s.ConfirmLoinSec) > s.ConfirmTendanceSec)
+                        {
+                            // La pente peut raccourcir une confirm déjà ouverte (pas l'allonger).
+                            _confirmNeeded = s.ConfirmTendanceSec;
+                        }
+                        elapsed = now - _belowSince.Value;
+                        needed = _confirmNeeded ?? s.ConfirmLoinSec;
+                        if (elapsed >= needed)
+                        {
+                            _decision = Decision.Loin;
+                            raisonLoin =
+                                $"LOIN confirmé : p75 {p75Loin!.Value:0} < seuil loin {s.Loin:0} " +
+                                $"sur {needed:0.#} s (annonces intermittentes)";
+                        }
+                        else if (_decision == Decision.Proche)
+                            _decision = Decision.Hesitant;
+                    }
+                    else if (p75Loin is null)
+                    {
+                        // Trou court (&lt; PerduApresSec) : conserver la confirmation en cours.
+                        if (_belowSince is not null)
+                        {
+                            sousLoin = true;
+                            elapsed = now - _belowSince.Value;
+                            needed = _confirmNeeded ?? s.ConfirmLoinSec;
+                            if (_decision == Decision.Proche)
+                                _decision = Decision.Hesitant;
+                        }
+                        else if (_decision == Decision.Proche && haut is not null && haut.Value < s.SortieProche)
+                        {
+                            _decision = Decision.Hesitant;
+                        }
+                    }
+                    else
+                    {
+                        // p75 ≥ Loin : signal pas assez faible → RAZ confirmation (sauf déjà LOIN).
+                        _belowSince = null;
+                        _confirmNeeded = null;
+                        if (_decision == Decision.Proche && haut is not null && haut.Value < s.SortieProche)
+                            _decision = Decision.Hesitant;
+                        // Decision.Loin conserve l'hystérésis jusqu'à goProche.
+                    }
                 }
             }
 
             if (_decision == Decision.Proche)
                 _lastProcheT = now;
+
+            if (_decision == Decision.Loin && raisonLoin is null)
+            {
+                if (absent && silence is not null)
+                    raisonLoin = $"LOIN confirmé : silence {silence.Value:0.0} s sans annonce authentifiée";
+                else if (p75Loin is not null)
+                    raisonLoin =
+                        $"LOIN confirmé : p75 {p75Loin.Value:0} < seuil loin {s.Loin:0} " +
+                        $"sur {needed:0.#} s (annonces intermittentes)";
+            }
 
             ProximityState etat = recherche ? ProximityState.Recherche
                 : absent ? ProximityState.Perdu
@@ -315,24 +359,9 @@ public sealed class ProximityEngine
                 ConfirmEcoule: elapsed,
                 ConfirmRequis: needed,
                 TendanceDescendante: trendDown,
-                HampelRejects: hampelRejects);
+                HampelRejects: hampelRejects,
+                RaisonLoin: raisonLoin);
         }
-    }
-
-    private static bool IsLoinWindowReliable(List<double> timesAscOrAny, double now)
-    {
-        if (timesAscOrAny.Count < MinLoinSamples) return false;
-        var times = timesAscOrAny.OrderBy(t => t).ToList();
-        double span = times[^1] - times[0];
-        if (span + 1e-6 < MinLoinCoverageSec) return false;
-        // La fenêtre doit être « remplie » jusqu'à maintenant (pas seulement un cluster ancien).
-        if (now - times[^1] > MaxGapInWindowSec) return false;
-        for (int i = 1; i < times.Count; i++)
-        {
-            if (times[i] - times[i - 1] > MaxGapInWindowSec)
-                return false;
-        }
-        return true;
     }
 
     private void Prune(double now)

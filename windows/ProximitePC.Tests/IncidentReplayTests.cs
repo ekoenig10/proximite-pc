@@ -30,12 +30,7 @@ public class IncidentReplayTests
             var snap = eng.Evaluate(t);
             if (snap.Etat == ProximityState.Loin || snap.Decision == Decision.Loin) loin++;
         }
-        for (int i = 0; i < 20; i++)
-        {
-            t += 0.5;
-            var snap = eng.Evaluate(t);
-            if (snap.Etat == ProximityState.Loin || snap.Decision == Decision.Loin) loin++;
-        }
+        // Ne pas prolonger en silence : silence ≥ PerduApresSec après PROCHE = LOIN (accord 10/12).
         Assert.Equal(0, loin);
     }
 
