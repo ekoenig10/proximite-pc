@@ -268,9 +268,11 @@
                         <TextBlock x:Name="ApkVersionText" TextWrapping="Wrap"
                                    Text="Version installée : non détectée (téléphone non vu) — dernière version : non vérifiée — Mise à jour : à déterminer"/>
                     </StackPanel>
-                    <Button x:Name="ApkVersionCheckButton" Content="Vérifier" HorizontalAlignment="Left" Margin="0,0,0,10"
+                    <Button x:Name="ApkVersionCheckButton" Content="Vérifier" HorizontalAlignment="Left" Margin="0,0,0,4"
                             Click="ApkVersionCheck_Click"
-                            ToolTip="Relance la lecture de version.json (dernière APK disponible)"/>
+                            ToolTip="Relit version.json en ligne (dernière APK disponible) et affiche l'âge de la dernière réponse de scan version lue sur le téléphone. Ne relance pas un scan BLE ni ne force une lecture téléphone."/>
+                    <TextBlock x:Name="ApkVersionPhoneAgeText" Style="{StaticResource Dim}" Margin="0,0,0,10" TextWrapping="Wrap"
+                               Text="dernière version lue sur le téléphone : aucune réponse de scan lue depuis le démarrage — le téléphone doit être sous APK 1.6.1"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

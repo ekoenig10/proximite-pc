@@ -561,6 +561,15 @@ public partial class MainWindow : Window
         ApkVersionCheckButton.Content = (!_latestApkVerified || view.Decision == ApkUpdateDecision.ADeterminer)
             ? "Vérifier"
             : "Vérifier maintenant";
+        ApkVersionPhoneAgeText.Text = FormatApkPhoneAge(_runtime.ApkVersions.LastPhoneVersionUtc);
+    }
+
+    private static string FormatApkPhoneAge(DateTimeOffset? lastUtc)
+    {
+        if (lastUtc is null)
+            return "dernière version lue sur le téléphone : aucune réponse de scan lue depuis le démarrage — le téléphone doit être sous APK 1.6.1";
+        var ageSec = Math.Max(0, (int)(DateTimeOffset.UtcNow - lastUtc.Value).TotalSeconds);
+        return $"dernière version lue sur le téléphone : il y a {ageSec} s";
     }
 
     private async void ApkVersionCheck_Click(object sender, RoutedEventArgs e) =>
@@ -572,6 +581,9 @@ public partial class MainWindow : Window
         _apkCheckInFlight = true;
         try
         {
+            // Toujours rafraîchir l'âge scan response téléphone (indépendant du réseau).
+            ApkVersionPhoneAgeText.Text = FormatApkPhoneAge(_runtime.ApkVersions.LastPhoneVersionUtc);
+
             if (!UpdateConfig.IsConfigured(_settings))
             {
                 _latestApkVerified = false;
