@@ -13,7 +13,10 @@ versionnement sémantique.
 
 ### Corrigé
 
+- **Moteur** : signal faible intermittent (p75 &lt; Loin sur `ConfirmLoinSec`, trous autorisés) → décision LOIN ; silence ≥ `PerduApresSec` après PROCHE → LOIN (plus de RAZ / « Hésitant » sur trou). Voir `docs/calibrage.md`.
+- **Actions** : verrouillage sur PERDU/silence après PROCHE stable (suppression des blocages « non authentifié » et « silence non concluant » pour ce cas) ; scanner en erreur toujours bloqué.
 - **Auto-maj** : écrire l’accusé `--apres-maj` *avant* d’attendre le mutex (interblocage 1.4.0→1.5.0 / rollback). Voir `docs/mise-a-jour-auto.md`.
+- **Tests** : pipe Déverrouillage isolé (plus de conflit avec exe live).
 
 ## [1.5.0] - 2026-12-10
 

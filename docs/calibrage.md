@@ -16,24 +16,30 @@ Réception / dédoublonnage advertising↔scan response (APK 1.2+) : voir [`rece
 4. **Règle métier (1.1.1)** : tout ce qui est à **2 m ou moins = PROCHE** (jamais de verrouillage). LOIN seulement **au-delà d’environ 5 m**, confirmé.
 5. Seuils par défaut prudents (sans mesures 5 m / 10 m) : entrée **−72**, sortie **−78**, LOIN **−88**, confirmation **8 s** / tendance **5 s**.
 
-## Algorithme v1.3.1 (anti-faux-LOIN)
+## Algorithme v1.3.1 (anti-faux-LOIN) — historique
 
-Paramètres **avant** (incident 09/12/2026 22:23) → **après** :
+Paramètres **avant** (incident 09/12/2026 22:23) → **après 1.3.1** :
 
-| Paramètre | Avant | Après |
+| Paramètre | Avant | Après 1.3.1 |
 |-----------|------:|------:|
 | Entrée / sortie / LOIN (dBm) | −72 / −78 / −88 | inchangé |
-| Fenêtre affichage | 3 s | 3 s |
-| Confirmation LOIN / tendance | 4,5 s / 3 s | 4,5 s / 3 s (pleine si PROCHE récent) |
-| Estimation présence | p75 + Hampel | inchangé |
-| Estimation LOIN | p45 sur ≤ 2 s | **médiane** + Hampel sur fenêtre décision (~4,5 s + marge) |
-| Min. échantillons LOIN | aucun (n=2 suffisait) | **≥ 6** sur **≥ 4,5 s**, aucun trou **> 1,5 s** |
-| Trou de réception | comptait comme « sous LOIN » | **jamais LOIN** ; confirmation gelée puis RAZ |
-| Garde PROCHE récent | absente | si PROCHE dans les **60 s** : pente pour démarrer + **p75 < LOIN** pour clôturer |
-| Retour PROCHE | 2 annonces / 2 s | **1** annonce ≥ entrée |
-| Action LOIN | Lock + MonitorPower off | **LockWorkStation seul** (pas d’extinction forcée) |
+| Min. échantillons LOIN | aucun | **≥ 6** / **≥ 4,5 s**, aucun trou **> 1,5 s** |
+| Trou de réception | comptait comme « sous LOIN » | **jamais LOIN** ; confirmation RAZ |
+| Action LOIN | Lock + MonitorPower off | **LockWorkStation seul** |
 
-Rejeu : incident 22:21–22:24 (trou 8 s puis −95/−91) → 0 LOIN ; vrai départ −65→−92 dense → LOIN ; retour 1 annonce → PROCHE.
+## Algorithme v1.6.0 (accord 10/12 : loin OU silence = verrouillage)
+
+Seuils dBm **inchangés** (−72 / −78 / −88). Seule la **logique** de décision change.
+
+| Règle | Comportement |
+|-------|----------------|
+| Fenêtre LOIN | **Glissante `ConfirmLoinSec`** : p75 des annonces **authentifiées** reçues (Hampel). Les trous ne comptent pas d’échantillons et **ne remettent pas** le timer à zéro. |
+| Signal faible intermittent | Si p75 &lt; seuil `Loin` pendant ≥ `ConfirmLoinSec` (raccourci si tendance descendante) → décision **LOIN**. Pas d’exigence de régularité / couverture minimale. |
+| Silence | Aucune annonce authentifiée depuis `PerduApresSec` (8 s) → état **PERDU** + décision **LOIN** si le téléphone a déjà été vu **PROCHE** (`_lastProcheT`). Sinon Hésitant (démarrage sans téléphone). |
+| Retour PROCHE | p75 fenêtre affichage ≥ `EntreeProche`, ou **1** annonce ≥ entrée si déjà en décision LOIN. Hystérésis : un signal entre `Loin` et `SortieProche` ne repasse pas PROCHE. |
+| Actions | Après PROCHE stable ≥ 5 s (`_seenClose`) : verrouillage en mode réel. Silence PERDU : le drapeau Runtime `authenticated=false` **ne bloque plus**. Scanner BLE en erreur : **toujours** bloqué (panne PC). |
+
+Rejeu 10/12 16:34 (médiane ≈ −92, trous jusqu’à 6,8 s) → LOIN ; silence BT coupé → LOIN + LockWorkStation ; assis / collé → pas de LOIN.
 
 ## Assistant PC (1.1.1)
 
@@ -50,7 +56,9 @@ L’ancien assistant (collé / assis / 1 m / 2 m) a proposé **LOIN −71** (ent
 ## Garde-fous actions
 
 - Mode réel **jamais persisté** (simulation au démarrage).
-- Pas de verrouillage si non authentifié, PERDU, scanner en erreur, ou PROCHE pas encore stable 5 s.
+- Pas de verrouillage si scanner en erreur, ou PROCHE pas encore stable 5 s (`_seenClose`).
+- Silence (PERDU) après PROCHE stable → verrouillage autorisé (plus de blocage « doute non authentifié » / « silence non concluant »).
+- Signal LOIN avec état non-PERDU et non authentifié → toujours bloqué (doute).
 - Après un verrouillage : il faut à nouveau un PROCHE stable ; cooldown 120 s.
 
 ## Replay CSV (annonces authentifiées ~18:15–18:37, cadence ~1,5 s)
