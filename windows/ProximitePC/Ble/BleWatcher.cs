@@ -4,14 +4,16 @@ using Windows.Storage.Streams;
 
 namespace ProximitePC.Ble;
 
-/// <summary>Une annonce recue. <see cref="Pxk"/> = section constructeur 19 octets ; <see cref="ApkVersionRaw"/> = 4 octets optionnels (scan response ≥ 1.6.0).</summary>
+/// <summary>Une annonce recue. <see cref="Pxk"/> = section 0xFFFF 19 octets ; <see cref="ApkVersionRaw"/> = 4 octets (0xFFFE ou repli 0xFFFF).</summary>
 public readonly record struct BleAdvertisement(
     ulong Address,
     short Rssi,
     byte[]? Pxk,
     double T,
     bool IsScanResponse = false,
-    byte[]? ApkVersionRaw = null);
+    byte[]? ApkVersionRaw = null,
+    /// <summary>Longueurs des sections manufacturer retenues (0xFFFF / 0xFFFE), sans contenu.</summary>
+    int[]? ManufacturerSectionLengths = null);
 
 /// <summary>
 /// Enveloppe de BluetoothLEAdvertisementWatcher :
@@ -23,6 +25,7 @@ public readonly record struct BleAdvertisement(
 public sealed class BleWatcher : IBleAdvertisementSource
 {
     private const ushort PxkCompany = 0xFFFF;
+    private const ushort VersionCompany = Engine.PxkApkVersion.VersionCompanyId;
 
     private readonly object _lock = new();
     private BluetoothLEAdvertisementWatcher? _watcher;
@@ -133,16 +136,18 @@ public sealed class BleWatcher : IBleAdvertisementSource
         try
         {
             TotalReceived++;
-            var sections = new List<byte[]>();
-            // Plusieurs sections 0xFFFF possibles (PXK1 19 + version 4) : ne pas s'arrêter à la première.
+            var sections = new List<(ushort, byte[])>();
+            var lengths = new List<int>();
+            // 0xFFFF = PXK1 (et repli version 1.6.0) ; 0xFFFE = version APK ≥ 1.6.1
             foreach (var md in args.Advertisement.ManufacturerData)
             {
-                if (md.CompanyId != PxkCompany) continue;
+                if (md.CompanyId != PxkCompany && md.CompanyId != VersionCompany) continue;
                 var buf = md.Data;
                 var bytes = new byte[buf.Length];
                 using (var reader = DataReader.FromBuffer(buf))
                     reader.ReadBytes(bytes);
-                sections.Add(bytes);
+                sections.Add((md.CompanyId, bytes));
+                lengths.Add(bytes.Length);
             }
             Engine.PxkApkVersion.ExtractSections(sections, out var pxk, out var versionRaw);
             if (pxk is not null) TotalPxkPayloads++;
@@ -155,7 +160,8 @@ public sealed class BleWatcher : IBleAdvertisementSource
                 pxk,
                 Engine.MonoClock.Now,
                 scanRsp,
-                versionRaw));
+                versionRaw,
+                lengths.Count > 0 ? lengths.ToArray() : null));
         }
         catch
         {

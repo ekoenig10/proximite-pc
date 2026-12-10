@@ -23,6 +23,8 @@ public sealed class ApkVersionStore
     private readonly string _path;
     private readonly object _lock = new();
     private ApkVersionSeenState _mem = new();
+    /// <summary>Horodatage session uniquement (pas rechargé depuis le fichier).</summary>
+    private DateTimeOffset? _sessionPhoneVersionUtc;
 
     public ApkVersionStore(string? directory = null)
     {
@@ -58,16 +60,28 @@ public sealed class ApkVersionStore
         get { lock (_lock) return _mem.VersionCode; }
     }
 
+    /// <summary>Horodatage UTC de la dernière version lue sur le téléphone depuis le démarrage de l'exe.</summary>
+    public DateTimeOffset? LastPhoneVersionUtc
+    {
+        get { lock (_lock) return _sessionPhoneVersionUtc; }
+    }
+
     public void ReportDetected(int versionCode)
     {
         lock (_lock)
         {
+            bool changed = _mem.Kind != "detected" || _mem.VersionCode != versionCode;
             _mem.Kind = "detected";
             _mem.VersionCode = versionCode;
             _mem.SeenUtc = DateTimeOffset.UtcNow;
+            _sessionPhoneVersionUtc = _mem.SeenUtc;
             SaveFile(_mem);
+            LastDetectionChanged = changed;
         }
     }
+
+    /// <summary>true si le dernier ReportDetected a changé le code/kind (pour journal info une seule ligne).</summary>
+    public bool LastDetectionChanged { get; private set; }
 
     public void ReportLegacy()
     {

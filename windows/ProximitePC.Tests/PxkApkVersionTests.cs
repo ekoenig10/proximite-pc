@@ -67,4 +67,32 @@ public class PxkApkVersionTests
         Assert.True(v.TryReadApkVersionCode(raw, v.LastCounter, out var code));
         Assert.Equal(10600, code);
     }
+
+    [Fact]
+    public void Extract_version_sous_company_0xFFFE()
+    {
+        var pxk = PxkVerifier.BuildPayload(Key, 1000);
+        var ver = PxkApkVersion.BuildData(Key, 1000, 10601);
+        PxkApkVersion.ExtractSections(
+            new (ushort, byte[])[] { (0xFFFF, pxk), (PxkApkVersion.VersionCompanyId, ver) },
+            out var p, out var v);
+        Assert.NotNull(p);
+        Assert.NotNull(v);
+        Assert.Equal(10601, (v![0] << 8) | v[1]);
+    }
+
+    [Fact]
+    public void Extract_repli_version_seule_sous_0xFFFF()
+    {
+        var ver = PxkApkVersion.BuildData(Key, 1000, 10600);
+        PxkApkVersion.ExtractSections(new[] { ver }, out var p, out var v);
+        Assert.Null(p);
+        Assert.Equal(4, v!.Length);
+    }
+
+    [Fact]
+    public void NameFromCode_1_6_1()
+    {
+        Assert.Equal("1.6.1", PxkApkVersion.NameFromCode(10601));
+    }
 }

@@ -23,6 +23,7 @@ public sealed class ProximityRuntime
     private PxkVerifier _verifier;
 
     private double? _lastAuthT;
+    private ApkVersionOnlyAccept.AuthMemory? _lastPhoneAuth;
     private double _lastRejectLogT = double.NegativeInfinity;
     private ProximityState? _lastLoggedEtat;
     private double _lastRateLogT = double.NegativeInfinity;
@@ -266,14 +267,14 @@ public sealed class ProximityRuntime
             return;
         }
 
+        var v = _verifier;
+
         if (a.Pxk is null)
         {
-            _journal.Detailed(LogCategory.Ble,
-                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=rejet(non-PXK1) doublon=non");
+            HandleNonPxkFrame(a, anon, tMs, v);
             return;
         }
 
-        var v = _verifier;
         if (!v.HasKey)
         {
             _journal.Detailed(LogCategory.Ble,
@@ -284,17 +285,22 @@ public sealed class ProximityRuntime
         var status = v.Verify(a.Pxk);
         if (status == PxkStatus.Ok)
         {
-            lock (_authLock) _lastAuthT = a.T;
+            lock (_authLock)
+            {
+                _lastAuthT = a.T;
+                _lastPhoneAuth = new ApkVersionOnlyAccept.AuthMemory(a.Address, a.T, v.LastCounter);
+            }
             if (_measureRateSec is not null) Interlocked.Increment(ref _measureAuthCount);
 
             if (a.ApkVersionRaw is { Length: PxkApkVersion.DataLength } raw
                 && v.TryReadApkVersionCode(raw, v.LastCounter, out var apkCode))
             {
-                _apkVersionStore.ReportDetected(apkCode);
+                NoteApkVersion(apkCode, "marque OK");
             }
             else if (a.IsScanResponse)
             {
                 // Scan response PXK1 authentifiée sans section version → ancienne APK
+                // (ne pas ReportLegacy sur annonce principale seule)
                 _apkVersionStore.ReportLegacy();
             }
 
@@ -328,6 +334,62 @@ public sealed class ProximityRuntime
                 _lastRejectLogT = now;
                 _journal.Info(LogCategory.Ble, $"annonce PXK1 rejetée : {v.LastRejectReason} (total rejets : {v.Rejects})");
             }
+        }
+    }
+
+    private void HandleNonPxkFrame(BleAdvertisement a, string anon, long tMs, PxkVerifier v)
+    {
+        ApkVersionOnlyAccept.AuthMemory? auth;
+        lock (_authLock) auth = _lastPhoneAuth;
+
+        long center = auth?.Counter ?? -1;
+        var versionResult = ApkVersionOnlyAccept.TryAccept(
+            a.IsScanResponse,
+            a.Pxk,
+            a.ApkVersionRaw,
+            a.Address,
+            a.T,
+            auth,
+            raw => center >= 0 && v.TryReadApkVersionNearCounter(raw, center, out var code) ? code : null,
+            out var apkCode,
+            out var detail);
+
+        if (versionResult == ApkVersionOnlyAccept.Result.Detected)
+        {
+            NoteApkVersion(apkCode, detail);
+            RequestUiRefresh();
+            return;
+        }
+
+        if (versionResult is ApkVersionOnlyAccept.Result.IgnoredUnknownAddress
+            or ApkVersionOnlyAccept.Result.IgnoredInvalidMark)
+        {
+            _journal.Detailed(LogCategory.Ble, $"version APK reçue : — ({detail})");
+            // Pas de rejet PXK1 / pas d'incrément Rejects — ne perturbe pas le moteur
+            return;
+        }
+
+        // Autres non-PXK1 : journal détaillé enrichi si même adresse que le téléphone
+        string lengths = a.ManufacturerSectionLengths is { Length: > 0 } L
+            ? " sections=[" + string.Join(',', L) + "]"
+            : "";
+        bool samePhone = ApkVersionOnlyAccept.IsFresh(auth, a.Address, a.T);
+        string extra = samePhone
+            ? $" scanRsp={(a.IsScanResponse ? "oui" : "non")}{lengths}"
+            : "";
+        _journal.Detailed(LogCategory.Ble,
+            $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=rejet(non-PXK1) doublon=non{extra}");
+    }
+
+    private void NoteApkVersion(int apkCode, string markDetail)
+    {
+        _apkVersionStore.ReportDetected(apkCode);
+        _journal.Detailed(LogCategory.Ble,
+            $"version APK reçue : {PxkApkVersion.NameFromCode(apkCode)} ({apkCode}) {markDetail}");
+        if (_apkVersionStore.LastDetectionChanged)
+        {
+            _journal.Info(LogCategory.Ble,
+                $"version APK détectée : {PxkApkVersion.NameFromCode(apkCode)} ({apkCode})");
         }
     }
 

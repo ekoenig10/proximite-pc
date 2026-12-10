@@ -3,14 +3,18 @@ using System.Security.Cryptography;
 namespace ProximitePC.Engine;
 
 /// <summary>
-/// Section version APK dans la scan response (4 octets constructeur 0xFFFF) :
+/// Section version APK dans la scan response (4 octets) :
 /// versionCode uint16 BE + marque HMAC-SHA256(clé, "PXKV"||compteur||versionCode)[:2].
+/// Company ID dédié <see cref="VersionCompanyId"/> (0xFFFE) depuis APK 1.6.1 ;
+/// repli 0xFFFF (bug APK 1.6.0 / concat 23 o).
 /// </summary>
 public static class PxkApkVersion
 {
     private static readonly byte[] Domaine = "PXKV"u8.ToArray();
 
     public const int DataLength = 4;
+    /// <summary>Company ID section version (distinct de PXK1 0xFFFF — SparseArray Android).</summary>
+    public const ushort VersionCompanyId = 0xFFFE;
 
     public static string NameFromCode(int versionCode) =>
         $"{versionCode / 10000}.{(versionCode / 100) % 100}.{versionCode % 100}";
@@ -48,13 +52,59 @@ public static class PxkApkVersion
         return true;
     }
 
-    /// <summary>Extrait PXK1 (19) et version (4) depuis une liste de blocs manufacturer 0xFFFF.</summary>
+    /// <summary>
+    /// Essaie LastCounter-1, LastCounter, LastCounter+1 (marque version informative).
+    /// </summary>
+    public static bool TryParseNearCounter(
+        ReadOnlySpan<byte> data, byte[] key, long centerCounter, out int versionCode, out long matchedCounter)
+    {
+        versionCode = 0;
+        matchedCounter = 0;
+        if (centerCounter < 0) return false;
+        for (long delta = -1; delta <= 1; delta++)
+        {
+            long c = centerCounter + delta;
+            if (c < 0) continue;
+            if (TryParse(data, key, c, out versionCode))
+            {
+                matchedCounter = c;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Repli : sections sans company ID (toutes traitées comme 0xFFFF).</summary>
     public static void ExtractSections(IEnumerable<byte[]> sections, out byte[]? pxk1, out byte[]? versionRaw)
+    {
+        ExtractSections(
+            sections.Select(b => ((ushort)PxkVerifier.CompanyId, b)),
+            out pxk1,
+            out versionRaw);
+    }
+
+    /// <summary>
+    /// PXK1 = section 0xFFFF de 19 octets ; version = 4 octets sous 0xFFFE (1.6.1)
+    /// ou sous 0xFFFF (repli 1.6.0) ; concat 23 sous 0xFFFF tolérée.
+    /// </summary>
+    public static void ExtractSections(
+        IEnumerable<(ushort CompanyId, byte[] Data)> sections,
+        out byte[]? pxk1,
+        out byte[]? versionRaw)
     {
         pxk1 = null;
         versionRaw = null;
-        foreach (var bytes in sections)
+        foreach (var (companyId, bytes) in sections)
         {
+            if (companyId == VersionCompanyId)
+            {
+                if (bytes.Length == DataLength && versionRaw is null)
+                    versionRaw = bytes;
+                continue;
+            }
+
+            if (companyId != PxkVerifier.CompanyId) continue;
+
             if (bytes.Length == PxkVerifier.PayloadLength && pxk1 is null)
                 pxk1 = bytes;
             else if (bytes.Length == DataLength && versionRaw is null)

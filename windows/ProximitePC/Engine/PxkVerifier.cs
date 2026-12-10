@@ -132,6 +132,18 @@ public sealed class PxkVerifier
         return PxkApkVersion.TryParse(versionRaw, _key, counter, out versionCode);
     }
 
+    /// <summary>Marque version pour [centerCounter]−1 / 0 / +1.</summary>
+    public bool TryReadApkVersionNearCounter(ReadOnlySpan<byte> versionRaw, long centerCounter, out int versionCode)
+    {
+        versionCode = 0;
+        if (_key is null || centerCounter < 0) return false;
+        return PxkApkVersion.TryParseNearCounter(versionRaw, _key, centerCounter, out versionCode, out _);
+    }
+
+    /// <summary>Marque version pour LastCounter−1 / LastCounter / LastCounter+1.</summary>
+    public bool TryReadApkVersionNearLastCounter(ReadOnlySpan<byte> versionRaw, out int versionCode) =>
+        TryReadApkVersionNearCounter(versionRaw, LastCounter, out versionCode);
+
     private PxkStatus Reject(PxkStatus status, string reason)
     {
         Rejects++;
