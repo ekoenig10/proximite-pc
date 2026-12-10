@@ -9,21 +9,32 @@
 - `HMAC` = HMAC-SHA256(clé, `"PXK1" || compteur`)[:10]
 - **Paquet d'annonce principal** : PXK1 seul (AD 23 octets) — format figé, compatible exe ≤ 1.5.0
 
-## Scan response (APK ≥ 1.6.0)
+## Scan response (APK ≥ 1.6.1)
 
-Deuxième structure AD constructeur `0xFFFF` (8 octets AD) **uniquement** dans la scan response (Active scan Windows), sans toucher au PXK1 ni au paquet principal :
+Deux structures AD constructeur **uniquement** dans la scan response (Active scan Windows), sans toucher au PXK1 ni au paquet principal :
 
-- 4 octets de données : `versionCode` (uint16 big-endian) + marque 2 octets
+| Company ID | Données | AD |
+|---|---|---|
+| `0xFFFF` | PXK1 (19 o) | 23 o |
+| `0xFFFE` (`COMPANY_ID_VERSION`) | version (4 o) | 8 o |
+
+- 4 octets version : `versionCode` (uint16 big-endian) + marque 2 octets
 - Marque = HMAC-SHA256(clé, `"PXKV" || compteur || versionCode_BE2`)[:2] (intégrité légère, informative)
 - Total scan response = 23 + 8 = **31 octets** (limite legacy)
-- Les vieux PC ignorent la 2ᵉ section (filtre longueur 19) ; les nouveaux la lisent si PXK1 authentifié
+- **Pourquoi 0xFFFE** : `AdvertiseData` stocke les manufacturer data dans un `SparseArray` indexé par company ID ; deux `addManufacturerData(0xFFFF, …)` → le 2ᵉ **remplace** le 1ᵉʳ (bug APK 1.6.0 : seule la version partait, sans PXK1)
+- Repli session : si démarrage / `setScanResponseData` échoue avec `ADVERTISE_FAILED_DATA_TOO_LARGE`, scan response = PXK1 seul (émission jamais cassée par la section version)
+- Les vieux PC ignorent `0xFFFE` ; ils reconnaissent toujours l'annonce principale PXK1 sous `0xFFFF`
+
+### Compat APK 1.6.0 (déjà installée)
+
+Scan response = version seule sous `0xFFFF` (4 o), sans PXK1. L'exe ≥ 1.6.1 accepte cette trame **si** c'est une scan response, l'adresse a livré un PXK1 authentifié dans les 60 s, et la marque est valide pour `LastCounter±1`.
 
 ## Vérification PC
 
 - Fenêtres de compteur acceptées : −1 / 0 / +1
 - Anti-rejeu : compteur ≥ dernier compteur accepté
 - Comparaison HMAC en temps constant (`CryptographicOperations.FixedTimeEquals` / `hmac.compare_digest`)
-- Parseur BLE : plusieurs sections constructeur tolérées ; PXK1 = longueur 19 ; version APK = longueur 4
+- Parseur BLE : PXK1 = section `0xFFFF` longueur 19 ; version = section longueur 4 sous `0xFFFE` (ou repli `0xFFFF` / 23 concaténés)
 
 ## Repli
 

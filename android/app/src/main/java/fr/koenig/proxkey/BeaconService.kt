@@ -95,6 +95,9 @@ class BeaconService : Service() {
     private var set: AdvertisingSet? = null
     private var callbackActif: AdvertisingSetCallback? = null
     private var demarrageEnCours = false
+    /** Repli session : scan response = PXK1 seul (sans version) si AD trop grand. */
+    private var scanResponseSansVersion = false
+    private var repliVersionDemande = false
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -105,6 +108,7 @@ class BeaconService : Service() {
                 }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                     set = null; callbackActif = null; demarrageEnCours = false
+                    scanResponseSansVersion = false; repliVersionDemande = false
                     etat = "Bluetooth éteint"
                     AppJournal.info(this@BeaconService, "Bluetooth éteint")
                 }
@@ -182,7 +186,8 @@ class BeaconService : Service() {
 
     /**
      * Paquet d'annonce principal : PXK1 seul (23 octets AD) — inchangé pour les vieux exe.
-     * Scan response : PXK1 + section version (8 octets AD) = 31 octets max.
+     * Scan response : PXK1 (0xFFFF) + version (0xFFFE, 8 octets AD) = 31 octets max.
+     * Company IDs distincts : SparseArray Android écrase sinon la 1ʳᵉ section (bug 1.6.0).
      */
     private fun construirePayloads(): Pair<AdvertiseData, AdvertiseData>? {
         val id = KeyVault.keyId(this) ?: return null
@@ -191,18 +196,32 @@ class BeaconService : Service() {
         val versionCode = BuildConfig.VERSION_CODE.coerceIn(0, 0xFFFF)
         val versionData = Payload.buildVersionData(versionCode, KeyVault.versionMark(c, versionCode))
         compteurEmis = c
-        val annonce = AdvertiseData.Builder()
+        val includeVersion = !AdvertiseFallbackDecision.omitVersionForSession(scanResponseSansVersion, null)
+        val annonceMap = AdvertisePayloads.announceSections(pxk1)
+        val scanMap = AdvertisePayloads.scanResponseSections(pxk1, versionData, includeVersion)
+        return toAdvertiseData(annonceMap) to toAdvertiseData(scanMap)
+    }
+
+    private fun toAdvertiseData(sections: Map<Int, ByteArray>): AdvertiseData {
+        val b = AdvertiseData.Builder()
             .setIncludeDeviceName(false)
             .setIncludeTxPowerLevel(false)
-            .addManufacturerData(Payload.COMPANY_ID, pxk1)
-            .build()
-        val scanRsp = AdvertiseData.Builder()
-            .setIncludeDeviceName(false)
-            .setIncludeTxPowerLevel(false)
-            .addManufacturerData(Payload.COMPANY_ID, pxk1)
-            .addManufacturerData(Payload.COMPANY_ID, versionData)
-            .build()
-        return annonce to scanRsp
+        for ((companyId, data) in sections) {
+            b.addManufacturerData(companyId, data)
+        }
+        return b.build()
+    }
+
+    private fun activerRepliVersion(raison: String) {
+        if (scanResponseSansVersion) return
+        scanResponseSansVersion = true
+        AppJournal.info(this, "repli scan response sans version : $raison (émission PXK1 conservée)")
+    }
+
+    private fun gererEchecDonnees(status: Int, contexte: String): Boolean {
+        if (!AdvertiseFallbackDecision.isDataTooLargeFailure(status)) return false
+        activerRepliVersion("$contexte code=$status DATA_TOO_LARGE")
+        return true
     }
 
     @Synchronized
@@ -223,11 +242,22 @@ class BeaconService : Service() {
                         derniereMaj = System.currentTimeMillis()
                         AppJournal.info(
                             this@BeaconService,
-                            "onAdvertisingSetStarted OK · TX effectif=$txPower dBm · intervalle=${intervalleMs(this@BeaconService)} ms · compteur=$compteurEmis"
+                            "onAdvertisingSetStarted OK · TX effectif=$txPower dBm · intervalle=${intervalleMs(this@BeaconService)} ms · compteur=$compteurEmis" +
+                                if (scanResponseSansVersion) " · scanRsp=PXK1seul" else " · scanRsp=PXK1+version"
                         )
                     } else {
                         set = null; etat = "échec démarrage émission (code $status)"
                         AppJournal.info(this@BeaconService, "onAdvertisingSetStarted échec code=$status")
+                        if (gererEchecDonnees(status, "onAdvertisingSetStarted") && !repliVersionDemande) {
+                            repliVersionDemande = true
+                            try {
+                                getSystemService(BluetoothManager::class.java)
+                                    ?.adapter?.bluetoothLeAdvertiser
+                                    ?.stopAdvertisingSet(this)
+                            } catch (_: Exception) { /* best effort */ }
+                            callbackActif = null
+                            demarrerEmission()
+                        }
                     }
                 }
                 override fun onAdvertisingDataSet(s: AdvertisingSet?, status: Int) {
@@ -237,12 +267,24 @@ class BeaconService : Service() {
                     } else {
                         etat = "échec mise à jour (code $status)"
                         AppJournal.info(this@BeaconService, "échec setAdvertisingData code=$status")
+                        gererEchecDonnees(status, "setAdvertisingData")
                     }
                 }
                 override fun onScanResponseDataSet(s: AdvertisingSet?, status: Int) {
-                    if (status != ADVERTISE_SUCCESS) {
+                    if (status == ADVERTISE_SUCCESS) return
+                    AppJournal.info(this@BeaconService, "échec setScanResponseData code=$status")
+                    if (gererEchecDonnees(status, "setScanResponseData")) {
+                        // Repli immédiat : PXK1 seul, sans casser l'émission en cours
+                        try {
+                            val repli = construirePayloads()
+                            if (repli != null && s != null) {
+                                s.setScanResponseData(repli.second)
+                            }
+                        } catch (_: SecurityException) {
+                            etat = "permission Bluetooth manquante"
+                        }
+                    } else {
                         etat = "échec scan response (code $status)"
-                        AppJournal.info(this@BeaconService, "échec setScanResponseData code=$status")
                     }
                 }
                 override fun onAdvertisingSetStopped(s: AdvertisingSet?) {
@@ -254,7 +296,7 @@ class BeaconService : Service() {
             }
             callbackActif = cb
             demarrageEnCours = true
-            // Annonce = PXK1 seul ; scan response = PXK1 + version APK (≤ 31 octets)
+            // Annonce = PXK1 seul ; scan response = PXK1 + version (company IDs distincts) ou repli PXK1
             adv.startAdvertisingSet(parametres(), annonce, scanRsp, null, null, cb)
         } catch (e: SecurityException) {
             demarrageEnCours = false
@@ -332,6 +374,7 @@ class BeaconService : Service() {
             callbackActif?.let { adv?.stopAdvertisingSet(it) }
         } catch (_: SecurityException) {}
         set = null; callbackActif = null; instance = null
+        scanResponseSansVersion = false; repliVersionDemande = false
         etat = "arrêté"
         super.onDestroy()
     }

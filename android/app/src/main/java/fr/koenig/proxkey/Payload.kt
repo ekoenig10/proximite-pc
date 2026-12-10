@@ -8,12 +8,15 @@ package fr.koenig.proxkey
  *   [9..18]  HMAC-SHA256(cle, "PXK1" || compteur) tronque a 10 octets
  * Total 19 octets (+2 company ID +2 en-tete AD = 23 octets, sous la limite legacy de 31).
  *
- * Section version (scan response uniquement, 2ᵉ AD constructeur 0xFFFF) :
+ * Section version (scan response uniquement) sous [COMPANY_ID_VERSION] = 0xFFFE
+ * (distinct de 0xFFFF : AdvertiseData SparseArray ecrase sinon la 1re section) :
  *   4 octets = versionCode uint16 BE + marque HMAC-SHA256(cle, "PXKV"||compteur||versionCode)[:2]
- * AD complet = 8 octets → 23 + 8 = 31 (limite scan response). PXK1 principal inchangé.
+ * AD complet = 8 octets → 23 + 8 = 31 (limite scan response). PXK1 principal inchange.
  */
 object Payload {
     const val COMPANY_ID = 0xFFFF
+    /** Company ID dédié à la section version APK (scan response) — ne pas réutiliser 0xFFFF. */
+    const val COMPANY_ID_VERSION = 0xFFFE
     const val VERSION: Byte = 0x01
     const val FENETRE_MS = 30_000L
     const val PXK1_LENGTH = 19
