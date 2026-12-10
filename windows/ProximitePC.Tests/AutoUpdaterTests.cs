@@ -214,6 +214,35 @@ public class AutoUpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task Echec_version_ne_bloque_pas_version_superieure()
+    {
+        ArrangeNewer(); // propose 1.4.0
+        _gateway.DownloadThrows = new SecurityException("boom");
+        Assert.Equal(AutoUpdateOutcome.Failed, await Create().CheckAndApplyAsync());
+
+        _gateway.DownloadThrows = null;
+        _gateway.Info = new UpdateInfo(true, "1.3.3", "1.5.0",
+            "https://github.com/ekoenig10/proximite-pc/releases/tag/v1.5.0",
+            "https://github.com/ekoenig10/proximite-pc/releases/download/v1.5.0/ProximitePC.exe",
+            "notes",
+            ExpectedSha256: "https://github.com/ekoenig10/proximite-pc/releases/download/v1.5.0/ProximitePC.exe.sha256",
+            MinisigUrl: "https://github.com/ekoenig10/proximite-pc/releases/download/v1.5.0/ProximitePC.exe.minisig");
+        _host.AckAppears = true;
+        var r = await Create().CheckAndApplyAsync();
+        Assert.Equal(AutoUpdateOutcome.Applied, r);
+        Assert.True(_host.SwapCalled);
+    }
+
+    [Fact]
+    public void WriteStartupAck_cree_fichier_avant_attente()
+    {
+        var ack = AutoUpdater.AckPathFor(_host.UpdateDirectory, 99);
+        AutoUpdater.WriteStartupAck(_host.UpdateDirectory, 99);
+        Assert.True(File.Exists(ack));
+        Assert.Equal("ok", File.ReadAllText(ack));
+    }
+
+    [Fact]
     public async Task Dossier_exe_non_inscriptible_desactive()
     {
         ArrangeNewer();

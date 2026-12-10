@@ -24,10 +24,20 @@ public partial class App : Application
             args.SetObserved();
         };
 
-        bool apresMaj = AutoUpdater.TryParseApresMaj(e.Args, out _);
+        // Accusé --apres-maj AVANT l'attente du mutex (sinon interblocage avec l'ancien processus).
         _singleInstance = new SingleInstanceMutex();
-        if (!_singleInstance.TryAcquire(waitForPrevious: apresMaj,
-                wait: apresMaj ? TimeSpan.FromSeconds(35) : TimeSpan.Zero, out _))
+        bool acquired = AfterUpdateBootstrap.TryAcquireInstance(
+            e.Args,
+            _ =>
+            {
+                // Même logique de dossier que LiveUpdateHost (exe courant après swap).
+                var host = new LiveUpdateHost(() => false, () => { });
+                return host.UpdateDirectory;
+            },
+            _singleInstance,
+            out _);
+
+        if (!acquired)
         {
             MessageBox.Show("ProximitePC est déjà en cours d'exécution.", "ProximitePC",
                 MessageBoxButton.OK, MessageBoxImage.Information);

@@ -12,17 +12,28 @@
    anti-boucle : au plus une tentative / version / 6 h.
 4. **Simulation** : renomme l’exe courant en `ProximitePC.exe.old`, place le nouveau,
    le lance avec `--apres-maj <pidAncien>`. L’ancien attend un fichier accusé
-   `demarre-<pid>.ok` (30 s). Accusé OK → l’ancien se ferme (`.old` conservé,
-   une génération). Pas d’accusé → tue **uniquement** le nouveau pid, restaure
-   `.old`, marque la version en échec.
+   `demarre-<pid>.ok` (30 s). Accusé OK → l’ancien se ferme (libère le mutex ;
+   `.old` conservé, une génération). Pas d’accusé → tue **uniquement** le nouveau
+   pid, restaure `.old`, marque la version en échec (anti-boucle 6 h **sur cette
+   version uniquement** — une version supérieure reste tentable).
 5. **Mode réel** : après téléchargement/vérif., notifie « mise à jour X prête,
    cliquer pour redémarrer » ; n’applique le swap que sur action utilisateur
    (bouton ou confirmation). Le mode réel n’est **jamais** persisté.
 
-## Mutex
+## Mutex et ordre d’accusé (1.6.0)
 
-`Local\ProximitePC.SingleInstance` : une seule instance. Après maj, le nouveau
-attend jusqu’à ~35 s que l’ancien libère le mutex.
+`Local\ProximitePC.SingleInstance` : une seule instance.
+
+**Ordre obligatoire** dans le nouveau processus (`App.OnStartup` via
+`AfterUpdateBootstrap`) :
+
+1. Parser `--apres-maj <pid>`
+2. Écrire immédiatement `demarre-<pid>.ok` (`WriteStartupAck`)
+3. **Ensuite** attendre jusqu’à ~35 s que l’ancien libère le mutex
+
+Écrire l’accusé seulement après le mutex (comportement ≤ 1.5.0) provoquait un
+interblocage : l’ancien attend l’accusé 30 s pendant que le nouveau attend le
+mutex 35 s → rollback.
 
 ## Android
 
