@@ -260,6 +260,8 @@ class BeaconService : Service() {
         try {
             AppJournal.detailed(this, "cycle service tick · set=${if (set != null) "actif" else "null"} · majCount=$majCount")
             logBatterie()
+            // Vérif. MAJ légère (~12 h) : notification lien uniquement, pas d'install auto.
+            runCatching { UpdateNotifier.maybeCheckFromTick(this) }
             val s = set
             if (s == null) {
                 demarrerEmission()

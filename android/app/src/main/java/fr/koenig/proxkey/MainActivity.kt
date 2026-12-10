@@ -70,22 +70,28 @@ class MainActivity : Activity() {
         val bOublier = Button(this).apply { text = "Oublier la clé" }
         val bMaj = Button(this).apply { text = "Vérifier les mises à jour" }
         val bSource = Button(this).apply { text = "Source des mises à jour (URL version.json)" }
+        val swNotifMaj = Switch(this).apply {
+            text = "Notifier les mises à jour disponibles"
+            textSize = 16f
+            isChecked = UpdateNotifier.isEnabled(this@MainActivity)
+        }
         val bJournal = Button(this).apply { text = "Consulter le journal" }
         val bJournalNiv = Button(this).apply { text = "Niveau journal : …" }
         val info = TextView(this).apply {
             textSize = 13f; setPadding(0, pad, 0, 0)
             text = "v${BuildConfig.VERSION_NAME} — émission ~100 ms / TX HIGH par défaut. " +
-                "Internet : uniquement pour les mises à jour, à la demande (aucune télémétrie). " +
+                "Internet : mises à jour (vérif. manuelle ou notification ~12 h, aucune télémétrie). " +
                 "La clé est rangée dans le coffre Android (Keystore) et n'est jamais affichée. " +
                 "Sans exemption batterie Samsung, l'émission est souvent limitée à ~1 annonce/s."
         }
         AppJournal.init(this)
+        UpdateNotifier.ensureChannel(this)
         fun rafraichirNivJournal() {
             bJournalNiv.text = "Niveau journal : " + AppJournal.level(this).name.lowercase()
         }
         rafraichirNivJournal()
         // Batterie en évidence juste sous le switch d'émission
-        listOf(tEtat, tDetail, swOn, bBatterie, bIntervalle, bTx, bScan, bManuel, bOublier, bMaj, bSource, bJournal, bJournalNiv, info).forEach { col.addView(it) }
+        listOf(tEtat, tDetail, swOn, bBatterie, bIntervalle, bTx, bScan, bManuel, bOublier, bMaj, bSource, swNotifMaj, bJournal, bJournalNiv, info).forEach { col.addView(it) }
         setContentView(ScrollView(this).apply { addView(col) })
 
         swOn.setOnCheckedChangeListener { _, on ->
@@ -122,6 +128,11 @@ class MainActivity : Activity() {
         }
         bMaj.setOnClickListener { verifierMisesAJour() }
         bSource.setOnClickListener { saisirSourceMaj() }
+        swNotifMaj.setOnCheckedChangeListener { _, on ->
+            UpdateNotifier.setEnabled(this, on)
+            AppJournal.info(this, "notif maj : " + if (on) "on" else "off")
+            if (on) demanderPermissions()
+        }
         bJournal.setOnClickListener { afficherJournal() }
         bJournalNiv.setOnClickListener {
             val niveaux = arrayOf("info", "détaillé")
