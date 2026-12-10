@@ -1,8 +1,8 @@
 {
-    "versionCode":  10600,
-    "versionName":  "1.6.0",
+    "versionCode":  10601,
+    "versionName":  "1.6.1",
     "apkUrl":  "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
-    "sha256":  "1206a3855a03762701d0aecbe795635df08d2de937de96a3f8e671e94696773f",
-    "exeSha256":  "9c1600ed26e31fce3ceb29800d4e4da284add75d64237fbdc8ec615b0cd30016",
-    "notes":  "1.6.0 — version APK dans scan response, activation Bluetooth, correctif auto-maj (accusé avant mutex)."
+    "sha256":  "498452c04646b8fdd4fa0cbf5fe10f64ff8531a3bf631c9aefb133c4ab7eae06",
+    "exeSha256":  "22ec134b81dc247d11d205c5f6ffb968db3841a89d305dab081769497e03f6e0",
+    "notes":  "1.6.1 — correctif company ID version (0xFFFE) : SparseArray Android n'écrase plus le PXK1 en scan response."
 }

@@ -3,6 +3,13 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.6.1] - 2026-12-10
+
+### Corrigé
+
+- **Android** : la scan response 1.6.0 plaçait PXK1 et la version sous le **même** company ID `0xFFFF`. `AdvertiseData` utilise un `SparseArray` indexé par company ID → le 2ᵉ `addManufacturerData` **écrasait** le PXK1 ; seule la version (4 o) partait. Le PC n’authentifiait plus aucune scan response → version APK jamais lue (« inconnue / non détectée »). Correctif : version sous `0xFFFE` (`COMPANY_ID_VERSION`) ; repli session PXK1 seul si `ADVERTISE_FAILED_DATA_TOO_LARGE`.
+- **Exe** : lit la version sous `0xFFFE` ; accepte aussi les trames « version seule » (bug APK 1.6.0 déjà installée) si adresse récemment authentifiée + marque ±1 ; bouton **Vérifier** affiche l’âge de la dernière scan response version.
+
 ## [1.6.0] - 2026-12-10
 
 ### Ajouté
