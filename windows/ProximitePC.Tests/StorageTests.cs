@@ -67,6 +67,7 @@ public class StorageTests : IDisposable
         Assert.Equal(8, s.PerduApresSec);
         Assert.Equal(-1.5, s.PenteTendance);
         Assert.Equal("", s.ApkUrl);
+        Assert.True(s.AutoUpdate);
         Assert.Null(s.Validate());
     }
 

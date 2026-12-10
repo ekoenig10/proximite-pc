@@ -58,6 +58,12 @@ public sealed class ProximitySettings
     /// </summary>
     public bool DeverrouillageAutomatiqueExperimental { get; set; }
 
+    /// <summary>
+    /// Installer automatiquement les mises à jour exe signées (défaut true).
+    /// Absent d'un ancien reglages.json → true (rétro-compatible).
+    /// </summary>
+    public bool AutoUpdate { get; set; } = true;
+
     public ProximitySettings Clone() => (ProximitySettings)MemberwiseClone();
 
     /// <summary>Retourne null si les reglages sont coherents, sinon un message d'erreur en francais.</summary>

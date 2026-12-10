@@ -18,10 +18,10 @@ public sealed record UpdateInfo(
     string? MinisigUrl = null);
 
 /// <summary>
-/// Vérifie la dernière release GitHub (HTTPS uniquement, hôtes autorisés, action utilisateur).
-/// N'installe RIEN automatiquement : propose d'ouvrir le téléchargement.
-/// Toute mise à jour téléchargée exige une signature minisign valide (commentaire = fichier + version) ;
-/// le SHA-256 reste un contrôle complémentaire.
+/// Vérifie la dernière release GitHub (HTTPS uniquement, hôtes autorisés).
+/// Le téléchargement signé et l'application sont gérés par <see cref="AutoUpdater"/>
+/// (réglage AutoUpdate). Toute mise à jour exige une signature minisign valide
+/// (commentaire = fichier + version) ; le SHA-256 reste un contrôle complémentaire.
 /// </summary>
 public static class UpdateChecker
 {
