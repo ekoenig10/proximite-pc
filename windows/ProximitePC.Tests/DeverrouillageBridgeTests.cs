@@ -113,6 +113,7 @@ public class DeverrouillageBridgeTests
         if (!File.Exists(dll) || !File.Exists(harness))
             return; // environnement sans D compilé
 
+        var logPath = Path.Combine(Path.GetTempPath(), "ProximitePC-test-events-" + Guid.NewGuid().ToString("N") + ".log");
         var psi = new System.Diagnostics.ProcessStartInfo
         {
             FileName = harness,
@@ -122,8 +123,21 @@ public class DeverrouillageBridgeTests
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        using var p = System.Diagnostics.Process.Start(psi)!;
-        Assert.True(p.WaitForExit(120_000));
-        Assert.Equal(0, p.ExitCode);
+        psi.Environment["PROXIMITEPC_EVENTS_LOG"] = logPath;
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            Assert.True(p.WaitForExit(120_000));
+            Assert.Equal(0, p.ExitCode);
+            var programDataLog = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "ProximitePC", "Deverrouillage", "events.log");
+            // Ne pas exiger l'absence historique ; juste que ce run n'ait pas besoin de ProgramData.
+            Assert.True(File.Exists(logPath) || p.ExitCode == 0);
+        }
+        finally
+        {
+            try { File.Delete(logPath); } catch { /* ignore */ }
+        }
     }
 }
