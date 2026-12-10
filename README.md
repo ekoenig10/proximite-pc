@@ -2,7 +2,7 @@
 
 Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
 
-Licence MIT — © 2026 Enzo Koenig. Version courante : **1.4.0** (exe, APK et `version.json` alignés).
+Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.5.0** / **APK 1.4.0** (`version.json` : champs APK 1.4.0 + `exeSha256` de l’exe 1.5.0).
 
 ![ProximitePC thème sombre](docs/img/exe-theme-sombre.png)
 
@@ -14,6 +14,7 @@ Licence MIT — © 2026 Enzo Koenig. Version courante : **1.4.0** (exe, APK et `
 |---------|-------------|---------|
 | `ProximitePC.exe` | [GitHub Releases](https://github.com/ekoenig10/proximite-pc/releases/latest) | publié avec chaque release (`ProximitePC.exe.sha256`) |
 | `ProximitePC.apk` | idem | `ProximitePC.apk.sha256` |
+| `ProximitePC-Deverrouillage.zip` | idem (optionnel) | module déverrouillage (+ `.minisig` / `.sha256`) — pas dans l’exe |
 | `version.json` | idem | + signatures `.minisig` (minisign / Ed25519) |
 
 Les hashes exacts de chaque version sont dans les notes de release et les fichiers `.sha256` joints. Les builds locaux de développement notent aussi les SHA dans [`docs/progression-1.2.md`](docs/progression-1.2.md).
@@ -38,6 +39,7 @@ Les hashes exacts de chaque version sont dans les notes de release et les fichie
 2. Lancer l’exe : mode **simulation** par défaut (aucune action réelle).
 3. Bouton **Afficher le QR d’appairage** → scanner avec le téléphone (ou coller la clé hex à la main).
 4. Calibrer (collé / 2 m / 5 m / 10 m), puis activer le **mode réel** seulement si les seuils vous conviennent.
+5. (Optionnel) Section **Déverrouillage** : installer le module (UAC admin), autoriser le mot de passe, cocher l’auto — voir [`docs/deverrouillage-interface.md`](docs/deverrouillage-interface.md).
 
 ## Fonctionnement
 

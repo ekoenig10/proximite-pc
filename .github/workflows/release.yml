@@ -171,6 +171,34 @@ jobs:
             windows/publish/ProximitePC.exe
             windows/publish/ProximitePC.exe.sha256
             windows/publish/ProximitePC.exe.minisig
+      - name: Optional deverrouillage zip (si présent dans le dépôt)
+        working-directory: windows
+        shell: pwsh
+        run: |
+          $src = ".\release-extra\ProximitePC-Deverrouillage.zip"
+          if (-not (Test-Path $src)) {
+            Write-Host "Pas de paquet Déverrouillage dans windows/release-extra — skip (joindre manuellement à la release si besoin)."
+            exit 0
+          }
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          New-Item -ItemType Directory -Force -Path .\publish-deverrouillage | Out-Null
+          Copy-Item $src .\publish-deverrouillage\ProximitePC-Deverrouillage.zip
+          $hash = (Get-FileHash $src -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content .\publish-deverrouillage\ProximitePC-Deverrouillage.zip.sha256 $hash -NoNewline
+          if ($env:MINISIGN_SECRET_JSON) {
+            dotnet run --project .\tools\SignRelease\SignRelease.csproj -c Release -- `
+              .\publish-deverrouillage\ProximitePC-Deverrouillage.zip ProximitePC-Deverrouillage.zip $ver
+          } else {
+            Write-Host "MINISIGN_SECRET_JSON absent — .minisig non produit ici."
+          }
+        env:
+          MINISIGN_SECRET_JSON: ${{ secrets.MINISIGN_SECRET_JSON }}
+      - name: Upload deverrouillage artifact
+        if: hashFiles('windows/publish-deverrouillage/ProximitePC-Deverrouillage.zip') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: deverrouillage
+          path: windows/publish-deverrouillage/*
 
   release:
     needs: [apk, windows]
@@ -191,6 +219,11 @@ jobs:
           mv exe/ProximitePC.exe ProximitePC.exe
           mv exe/ProximitePC.exe.sha256 ProximitePC.exe.sha256
           mv exe/ProximitePC.exe.minisig ProximitePC.exe.minisig
+          if [ -d deverrouillage ]; then
+            mv deverrouillage/ProximitePC-Deverrouillage.zip ProximitePC-Deverrouillage.zip 2>/dev/null || true
+            mv deverrouillage/ProximitePC-Deverrouillage.zip.sha256 ProximitePC-Deverrouillage.zip.sha256 2>/dev/null || true
+            mv deverrouillage/ProximitePC-Deverrouillage.zip.minisig ProximitePC-Deverrouillage.zip.minisig 2>/dev/null || true
+          fi
           TAG="${GITHUB_REF_NAME}"
           VER="${TAG#v}"
           IFS=. read -r MA MI PA <<EOF
@@ -225,6 +258,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631 # v2.2.2
         with:
+          fail_on_unmatched_files: false
           files: |
             ProximitePC.apk
             ProximitePC.apk.sha256
@@ -232,5 +266,8 @@ jobs:
             ProximitePC.exe
             ProximitePC.exe.sha256
             ProximitePC.exe.minisig
+            ProximitePC-Deverrouillage.zip
+            ProximitePC-Deverrouillage.zip.sha256
+            ProximitePC-Deverrouillage.zip.minisig
             version.json
             version.json.minisig

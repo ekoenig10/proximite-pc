@@ -3,6 +3,18 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.5.0] - 2026-12-10
+
+### Ajouté
+
+- **Exe** : panneau **Déverrouillage** (état, installer/désinstaller via UAC `runas`, autoriser mot de passe scellé, tester le scellement sans descellement, révoquer, case auto).
+- Paquet module publié à part : `ProximitePC-Deverrouillage.zip` (+ minisig/SHA-256), extrait sous `%LOCALAPPDATA%\ProximitePC\deverrouillage-paquet\` — **non** embarqué dans l’exe (&lt; 100 Mo).
+- Doc : [`docs/deverrouillage-interface.md`](docs/deverrouillage-interface.md).
+
+### Corrigé
+
+- Tests / harnais : journal `events.log` isolé (env `PROXIMITEPC_EVENTS_LOG` / mode harnais → temp), plus d’écriture forcée dans le vrai ProgramData.
+
 ## [1.4.0] - 2026-12-10
 
 - 1.4.0 : cible GitHub figée par test

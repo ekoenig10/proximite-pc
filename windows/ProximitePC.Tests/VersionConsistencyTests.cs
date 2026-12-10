@@ -4,7 +4,9 @@ using Xunit;
 
 namespace ProximitePC.Tests;
 
-/// <summary>Une seule numérotation exe / APK / version.json (dérivée du tag à la release).</summary>
+/// <summary>
+/// APK et version.json restent alignés ; l'exe peut être en avance (ex. 1.5.0 exe / 1.4.0 APK).
+/// </summary>
 public class VersionConsistencyTests
 {
     private static string RepoRoot
@@ -24,7 +26,7 @@ public class VersionConsistencyTests
     }
 
     [Fact]
-    public void Exe_apk_version_json_alignes()
+    public void Apk_et_version_json_alignes_exe_renseigne()
     {
         var root = RepoRoot;
         var csproj = File.ReadAllText(Path.Combine(root, "windows", "ProximitePC", "ProximitePC.csproj"));
@@ -37,15 +39,23 @@ public class VersionConsistencyTests
         var apkCode = int.Parse(Regex.Match(gradle, @"versionCode\s*=\s*(\d+)").Groups[1].Value);
         var jsonName = doc.RootElement.GetProperty("versionName").GetString();
         var jsonCode = doc.RootElement.GetProperty("versionCode").GetInt32();
+        var exeSha = doc.RootElement.GetProperty("exeSha256").GetString();
 
         Assert.False(string.IsNullOrWhiteSpace(exeVer));
-        Assert.Equal(exeVer, apkName);
-        Assert.Equal(exeVer, jsonName);
+        Assert.Equal(apkName, jsonName);
         Assert.Equal(apkCode, jsonCode);
 
-        var parts = exeVer.Split('.');
-        Assert.True(parts.Length >= 3);
-        var expectedCode = int.Parse(parts[0]) * 10000 + int.Parse(parts[1]) * 100 + int.Parse(parts[2]);
-        Assert.Equal(expectedCode, apkCode);
+        var apkParts = apkName.Split('.');
+        Assert.True(apkParts.Length >= 3);
+        var expectedApkCode = int.Parse(apkParts[0]) * 10000 + int.Parse(apkParts[1]) * 100 + int.Parse(apkParts[2]);
+        Assert.Equal(expectedApkCode, apkCode);
+
+        Assert.False(string.IsNullOrWhiteSpace(exeSha));
+        Assert.Equal(64, exeSha!.Trim().Length);
+
+        // Exe ≥ APK en versionnement sémantique (autorise exe en avance).
+        Assert.True(Version.TryParse(exeVer, out var exeV));
+        Assert.True(Version.TryParse(apkName, out var apkV));
+        Assert.True(exeV >= apkV);
     }
 }
