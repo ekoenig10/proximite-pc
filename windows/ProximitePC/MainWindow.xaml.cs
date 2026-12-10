@@ -65,7 +65,7 @@ public partial class MainWindow : Window
         var fs = new RealFileSystemProbe();
         _deverrouillageStatus = new DeverrouillageStatusService(fs, new RealRegistryProbe());
         _deverrouillagePackage = new DeverrouillagePackageService(new ShellExecuteElevatedLauncher(), fs);
-        _passwordSealer = new PasswordConsentSealer();
+        _passwordSealer = new ConsentSealer();
         if (_runtimeForceRssiAfterInit is not null) _runtime.ForceRssi = _runtimeForceRssiAfterInit;
         if (_runtimeForcePerduAfterInit) _runtime.ForcePerdu = true;
         if (_measureRateAfterInit is not null) _runtime.MeasureRateSec = _measureRateAfterInit;
