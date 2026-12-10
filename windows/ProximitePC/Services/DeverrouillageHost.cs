@@ -18,11 +18,16 @@ public sealed class DeverrouillageHost : IAsyncDisposable
     private bool _sessionLocked;
     private bool _enabled;
     private string _status = "Déverrouillage désactivé";
+    private DateTimeOffset? _lastNotifyProcheUtc;
 
     public DeverrouillageHost(Journal journal) => _journal = journal;
 
     public string Status => _status;
     public bool IsRunning => _server is not null;
+
+    /// <summary>True si un NotifyProche frais a eu lieu dans la fenêtre donnée.</summary>
+    public bool HasRecentProcheAuth(TimeSpan maxAge) =>
+        _lastNotifyProcheUtc is { } t && DateTimeOffset.UtcNow - t <= maxAge;
 
     public void StartSessionWatch()
     {
@@ -74,8 +79,9 @@ public sealed class DeverrouillageHost : IAsyncDisposable
     /// <summary>Annonce PXK1 authentifiée alors que l'état moteur est PROCHE.</summary>
     public void NotifyProcheFrais()
     {
-        if (_server is null) return;
         var ts = DateTimeOffset.UtcNow;
+        _lastNotifyProcheUtc = ts;
+        if (_server is null) return;
         _server.NotifyProche(ts);
         _journal.Detailed(LogCategory.Sys,
             $"déverrouillage : NotifyProche ts={ts:O} sessionLocked={IsSessionLocked()}");

@@ -306,13 +306,49 @@
                               Content="Installer automatiquement les mises à jour signées"
                               Click="AutoUpdate_Click"
                               ToolTip="Par défaut activé. Télécharge et vérifie (minisign + SHA-256) depuis GitHub Releases. En mode réel : prépare puis demande confirmation avant redémarrage."/>
-                    <CheckBox x:Name="DeverrouillageCheck" Margin="0,8,0,0"
-                              Content="Déverrouillage automatique (expérimental)"
+                    <Border Style="{StaticResource SectionDivider}"/>
+
+                    <TextBlock Text="Déverrouillage" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock x:Name="DeverrouillageResumeText" TextWrapping="Wrap" Margin="0,0,0,6"
+                               Text="Pas prêt — détection en cours…"/>
+                    <TextBlock x:Name="DeverrouillageDetailText" Style="{StaticResource Dim}" TextWrapping="Wrap"
+                               Text="Module, mot de passe scellé, clé pipe, option, proximité."/>
+                    <TextBlock x:Name="DeverrouillageProximiteText" Style="{StaticResource Dim}" Margin="0,4,0,0"
+                               Text="Proximité : —"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button x:Name="DeverrouillageInstallButton" Content="Installer le module"
+                                Click="DeverrouillageInstall_Click"
+                                ToolTip="Télécharge le paquet signé (ou utilise un paquet local vérifié), puis demande l'UAC admin."/>
+                        <Button x:Name="DeverrouillageUninstallButton" Content="Désinstaller" Margin="8,0,0,0"
+                                Click="DeverrouillageUninstall_Click"
+                                ToolTip="Lance le script de désinstallation (UAC admin)."/>
+                    </StackPanel>
+                    <CheckBox x:Name="DeverrouillageConsentCheck" Margin="0,10,0,0"
+                              Content="Je consens à sceller mon mot de passe Windows pour le déverrouillage automatique"/>
+                    <PasswordBox x:Name="DeverrouillagePasswordBox" Margin="0,6,0,0" Height="28"
+                                 ToolTip="Mot de passe de votre session (jamais journalisé)."/>
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button x:Name="DeverrouillageSealButton" Content="Autoriser / mettre à jour le mot de passe"
+                                Click="DeverrouillageSeal_Click"/>
+                        <Button x:Name="DeverrouillageTestSealButton" Content="Tester le scellement" Margin="8,0,0,0"
+                                Click="DeverrouillageTestSeal_Click"
+                                ToolTip="Vérifie la présence du blob et de la clé — ne descelle rien."/>
+                    </StackPanel>
+                    <CheckBox x:Name="DeverrouillageCheck" Margin="0,10,0,0"
+                              Content="Déverrouillage automatique"
                               Click="Deverrouillage_Click"
-                              ToolTip="Off par défaut. Requiert l'installateur Déverrouillage + consentement (cle-pipe.dpapi). Fonctionne en simulation si vous verrouillez avec Win+L."/>
+                              ToolTip="Off par défaut. Actif seulement si module + mot de passe + clé pipe sont prêts."/>
                     <TextBlock x:Name="DeverrouillageStatusText" Style="{StaticResource Dim}" Margin="0,4,0,0"
                                Text="Déverrouillage désactivé"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button x:Name="DeverrouillageRevokeButton" Content="Révoquer (effacer le mot de passe scellé)"
+                            Margin="0,8,0,0" HorizontalAlignment="Left"
+                            Click="DeverrouillageRevoke_Click"/>
+                    <TextBlock x:Name="DeverrouillageActionMessage" Style="{StaticResource Dim}" Margin="0,6,0,0"
+                               TextWrapping="Wrap" Text=""/>
+
+                    <Border Style="{StaticResource SectionDivider}"/>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                         <Button x:Name="UpdateButton" Content="Vérifier les mises à jour" Click="Update_Click"/>
                         <Button Content="Dossier des journaux" Margin="8,0,0,0" Click="OpenLog_Click"/>
                         <Button Content="Exporter CSV" Margin="8,0,0,0" Click="ExportCsv_Click"/>
