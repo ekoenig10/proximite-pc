@@ -30,7 +30,7 @@ public static class UpdateUiService
             UpdateButtonEnabled: true,
             UpdateButtonToolTip: majOk
                 ? (settings.AutoUpdate
-                    ? "Vérifie GitHub et applique la mise à jour signée si disponible (simulation) ou la prépare (mode réel)."
+                    ? "Vérifie GitHub et applique la mise à jour signée si disponible (mode réel ou simulation)."
                     : "Interroge la dernière release GitHub (une seule requête HTTPS).")
                 : "Compte GitHub non configuré — cliquer pour renseigner le compte.");
     }

@@ -137,13 +137,16 @@ public class AutoUpdaterTests : IDisposable
     }
 
     [Fact]
-    public async Task Mode_reel_pas_de_redemarrage_auto()
+    public async Task Mode_reel_applique_automatiquement_aussi()
     {
+        // Depuis 1.6.2 ModeReel est persisté + garde-fou SeenClose au redémarrage.
         ArrangeNewer();
+        _host.AckAppears = true;
         var r = await Create(realMode: true).CheckAndApplyAsync();
-        Assert.Equal(AutoUpdateOutcome.DownloadedReady, r);
-        Assert.False(_host.SwapCalled);
-        Assert.Contains(_notices, n => n.Contains("prête", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(AutoUpdateOutcome.Applied, r);
+        Assert.True(_host.SwapCalled);
+        Assert.True(_host.ShutdownRequested);
+        Assert.Contains(_notices, n => n.Contains("installée", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -188,15 +191,17 @@ public class AutoUpdaterTests : IDisposable
     }
 
     [Fact]
-    public void Mode_reel_jamais_persiste_dans_reglages()
+    public void ModeReel_persiste_dans_reglages_defaut_true()
     {
-        var path = Path.Combine(_dir, "sans-reel.json");
+        var path = Path.Combine(_dir, "avec-reel.json");
         var s = new ProximitySettings { AutoUpdate = false };
+        Assert.True(s.ModeReel);
         SettingsStore.Save(s, path);
         var text = File.ReadAllText(path);
-        Assert.DoesNotContain("RealMode", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("\"Reel\"", text, StringComparison.OrdinalIgnoreCase);
-        // Démarrage : ActionController part toujours en simulation
+        Assert.Contains("ModeReel", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"RealMode\"", text, StringComparison.Ordinal);
+        Assert.True(SettingsStore.Load(path).ModeReel);
+        // Contrôleur runtime part en simulation jusqu'à SetRealMode (appliqué au boot UI).
         var c = new ActionController(new NoopSystem(), _ => { });
         Assert.False(c.RealMode);
     }
@@ -336,6 +341,7 @@ public class AutoUpdaterTests : IDisposable
         public bool SwapCalled { get; private set; }
         public bool RollbackCalled { get; private set; }
         public bool KilledNewPid { get; private set; }
+        public bool ShutdownRequested { get; private set; }
         public int LastLaunchedPid { get; private set; } = 9999;
 
         public bool CanWriteExeDirectory() => ExeWritable;
@@ -370,6 +376,6 @@ public class AutoUpdaterTests : IDisposable
 
         public bool WaitForAck(string ackPath, TimeSpan timeout) => AckAppears;
 
-        public void RequestShutdown() { /* test */ }
+        public void RequestShutdown() => ShutdownRequested = true;
     }
 }

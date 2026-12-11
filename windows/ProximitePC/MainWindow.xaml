@@ -46,7 +46,7 @@
                             </Border>
                             <ToggleButton x:Name="RealModeToggle" Style="{StaticResource SwitchToggle}"
                                           Content="Mode réel (verrouille le PC)" Click="RealModeToggle_Click"
-                                          ToolTip="Éteint = simulation (aucune action). Allumé = mode réel : verrouille la session au LOIN confirmé."/>
+                                          ToolTip="Éteint = simulation (conservée au prochain lancement). Allumé = mode réel : verrouille la session au LOIN confirmé (défaut, persisté)."/>
                         </StackPanel>
                         <TextBlock x:Name="ScannerText" Style="{StaticResource Dim}" Margin="0,8,0,0" HorizontalAlignment="Right"
                                    Text="scanner : …" TextAlignment="Right"/>
@@ -184,7 +184,7 @@
 
                     <TextBlock Text="Mode" Style="{StaticResource SectionTitle}"/>
                     <TextBlock x:Name="RealModeHint" Style="{StaticResource Dim}"
-                               Text="Interrupteur « Mode réel (verrouille le PC) » : éteint = simulation (badge SIMULATION). Allumé = verrouillage de session au LOIN (LockWorkStation uniquement ; Windows gère l'écran). Réveil écran au retour. Jamais de déverrouillage."/>
+                               Text="Interrupteur « Mode réel (verrouille le PC) » : allumé par défaut et mémorisé (reglages.json). Éteint = simulation (aussi mémorisée). Verrouillage au LOIN confirmé (LockWorkStation) ; réveil au retour. Jamais de déverrouillage. Croix = zone de notification."/>
                     <CheckBox x:Name="DemoCheck" Content="Signal de démonstration (sans téléphone)" Margin="0,10,0,0"
                               Click="DemoCheck_Click"/>
 

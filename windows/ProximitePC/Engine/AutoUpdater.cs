@@ -167,14 +167,9 @@ public sealed class AutoUpdater
                 info.LatestVersion,
                 ct).ConfigureAwait(false);
 
-            if (_host.RealMode)
-            {
-                _store.SetPendingReady(info.LatestVersion, dest);
-                _notify($"Mise à jour {info.LatestVersion} prête, cliquer pour redémarrer");
-                _log($"auto-maj : {info.LatestVersion} téléchargée (mode réel — attente action utilisateur)");
-                return AutoUpdateOutcome.DownloadedReady;
-            }
-
+            // Mode réel désormais persisté + garde-fou _seenClose au redémarrage :
+            // application auto sûre (pas de verrouillage immédiat). PendingReady reste
+            // pour ApplyPendingIfAny (ex. maj déjà téléchargée avant 1.6.2).
             return ApplyDownloaded(info.LatestVersion, dest);
         }
         catch (Exception ex)

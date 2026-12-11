@@ -51,6 +51,12 @@ public partial class MainWindow : Window
     private double? _measureRateAfterInit;
     private string? _measureOutAfterInit;
 
+    private readonly AppExitGate _exitGate = new();
+    private TrayIconService? _tray;
+    private bool _startHiddenInTray;
+    private bool _sessionEnding;
+    private CancellationTokenSource? _showSignalCts;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -64,6 +70,9 @@ public partial class MainWindow : Window
             || (themeToApply == UiThemeKind.System && ThemeApplier.IsSystemDark()));
         _verifier = new PxkVerifier(DpapiKeyStore.Load());
         _runtime = new ProximityRuntime(_bleWatcher, _journal, _settings, _verifier);
+        // Mode réel persisté : appliqué au démarrage si clé présente (sinon impossible).
+        if (_settings.ModeReel && _verifier.HasKey)
+            _runtime.Controller.SetRealMode(true);
         _deverrouillage = new DeverrouillageHost(_journal);
         var fs = new RealFileSystemProbe();
         _deverrouillageStatus = new DeverrouillageStatusService(fs, new RealRegistryProbe());
@@ -109,7 +118,6 @@ public partial class MainWindow : Window
         InitAutoUpdater();
         ApplyUpdatePanel();
         ApplyApkVersionPanel();
-        UpdateModeBadge();
         JournalLevelCombo.SelectedIndex = _settings.JournalLevel == LogLevel.Info ? 0 : 1;
         JournalCategoryCombo.SelectedIndex = 0;
         if (_settings.Loin <= Calibrator.LoinPrudentMax && Math.Abs(_settings.Loin - (-88)) < 0.1)
@@ -123,9 +131,14 @@ public partial class MainWindow : Window
             SetDemo(true);
         }
 
-        _journal.Info(LogCategory.Sys, $"ProximitePC {UpdateChecker.CurrentVersion} démarré - MODE SIMULATION (aucune action réelle) - clé d'appairage : " +
+        string modeBoot = _runtime.Controller.RealMode
+            ? "MODE RÉEL (verrouille la session)"
+            : "MODE SIMULATION (aucune action réelle)";
+        _journal.Info(LogCategory.Sys, $"ProximitePC {UpdateChecker.CurrentVersion} démarré - {modeBoot} - clé d'appairage : " +
                        (_verifier.HasKey ? "présente" : "absente") +
-                       $" - journal={SettingsUiService.LevelLabel(_settings.JournalLevel)} dossier={_journal.DirectoryPath}");
+                       $" - ModeReel={_settings.ModeReel} - journal={SettingsUiService.LevelLabel(_settings.JournalLevel)} dossier={_journal.DirectoryPath}");
+        if (_settings.ModeReel && !_verifier.HasKey)
+            _journal.Info(LogCategory.Sys, "mode réel demandé mais clé absente : simulation jusqu'à l'appairage");
         _journal.Info(LogCategory.Sys, $"réglages : entrée={_settings.EntreeProche:0} sortie={_settings.SortieProche:0} loin={_settings.Loin:0} " +
                        $"fenêtre={_settings.FenetreSec:0.##}s confirm={_settings.ConfirmLoinSec:0.##}/{_settings.ConfirmTendanceSec:0.##}s " +
                        $"perdu={_settings.PerduApresSec:0.##}s pente={_settings.PenteTendance:0.##}");
@@ -160,8 +173,15 @@ public partial class MainWindow : Window
             // Accusé --apres-maj : écrit dans App.OnStartup avant le mutex (plus ici).
             ScheduleAutoUpdateLoop();
             _ = RefreshApkLatestAsync();
+            if (_startHiddenInTray)
+                HideToTray(showBalloon: true);
         };
         Closing += OnClosing;
+        StateChanged += OnWindowStateChanged;
+        Application.Current.SessionEnding += OnApplicationSessionEnding;
+        InitTray();
+        StartShowSignalWatch();
+        ApplyRealModeUi();
     }
 
     private void ParseCommandLine()
@@ -193,6 +213,7 @@ public partial class MainWindow : Window
                 _measureRateAfterInit = mr;
             else if (args[i] == "--measure-out" && i + 1 < args.Length) _measureOutAfterInit = args[++i];
             else if (args[i] == AutoUpdater.AckArgument) { if (i + 1 < args.Length) i++; }
+            else if (args[i] is "--tray" or "--minimise" or "--minimize") _startHiddenInTray = true;
         }
         if (args.Contains("--demo")) _captureForceDemo = true;
     }
@@ -201,7 +222,7 @@ public partial class MainWindow : Window
     {
         _updateHost = new LiveUpdateHost(
             () => _runtime.Controller.RealMode,
-            () => Dispatcher.BeginInvoke(() => Close()));
+            () => Dispatcher.BeginInvoke(RequestExit));
         _autoUpdater = new AutoUpdater(
             new LiveUpdateGateway(),
             _updateHost,
@@ -258,6 +279,7 @@ public partial class MainWindow : Window
             StConfirm, StAuth, AuthIcon, StSource, StSilence, StRejects, StDevices, StTotal);
         ApplyApkVersionPanel();
         DrawGraph(snap, now);
+        _tray?.Update(snap.Etat, _runtime.Controller.RealMode);
     }
 
     private void DrawGraph(EngineSnapshot s, double now)
@@ -360,49 +382,58 @@ public partial class MainWindow : Window
     {
         if (RealModeToggle.IsChecked == true)
         {
-            if (_runtime.Demo)
-            {
-                MessageBox.Show(this, "Le mode réel est interdit avec le signal de démonstration.", "ProximitePC",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                RealModeToggle.IsChecked = false;
-                return;
-            }
-            if (!_runtime.Verifier.HasKey)
-            {
-                MessageBox.Show(this, "Appairez d'abord le téléphone : sans clé, aucun signal authentifié n'est possible.",
-                    "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
-                RealModeToggle.IsChecked = false;
-                return;
-            }
-            var r = MessageBox.Show(this,
-                "Activer le MODE RÉEL ?\n\n" +
-                "• Quand le téléphone est LOIN (confirmé) : la session Windows est VERROUILLÉE et l'écran éteint.\n" +
-                "• Au retour (PROCHE) : écran rallumé, veille bloquée. Le déverrouillage reste Windows Hello.\n" +
-                "• Aucun verrouillage tant que le téléphone n'a pas été vu PROCHE, s'il est PERDU, ou si le scanner est en erreur.\n\n" +
-                "Le mode réel n'est jamais conservé : au prochain lancement, simulation.",
-                "Confirmer le mode réel", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-            if (r != MessageBoxResult.Yes)
+            if (!TryEnableRealMode(fromTray: false))
             {
                 RealModeToggle.IsChecked = false;
                 return;
             }
-            _runtime.Controller.SetRealMode(true);
-            _journal.Info(LogCategory.Ui, "interrupteur mode : simulation → réel (confirmé)");
         }
         else
         {
-            _runtime.Controller.SetRealMode(false);
-            _journal.Info(LogCategory.Ui, "interrupteur mode : réel → simulation");
+            SetRealModePersisted(false);
+            _journal.Info(LogCategory.Ui, "interrupteur mode : réel → simulation (persisté)");
         }
-        UpdateModeBadge();
+        ApplyRealModeUi();
     }
 
-    private void UpdateModeBadge()
+    private bool TryEnableRealMode(bool fromTray)
+    {
+        if (_runtime.Demo)
+        {
+            MessageBox.Show(this, "Le mode réel est interdit avec le signal de démonstration.", "ProximitePC",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        if (!_runtime.Verifier.HasKey)
+        {
+            MessageBox.Show(this, "Appairez d'abord le téléphone : sans clé, aucun signal authentifié n'est possible.",
+                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        SetRealModePersisted(true);
+        _journal.Info(LogCategory.Ui, fromTray
+            ? "menu tray : simulation → réel (persisté)"
+            : "interrupteur mode : simulation → réel (persisté)");
+        return true;
+    }
+
+    private void SetRealModePersisted(bool real)
+    {
+        _settings.ModeReel = real;
+        _runtime.Settings = _settings;
+        try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+        if (_runtime.Demo)
+            return;
+        _runtime.Controller.SetRealMode(real);
+    }
+
+    private void ApplyRealModeUi()
     {
         bool real = _runtime.Controller.RealMode;
         RealModeToggle.IsChecked = real;
         RealModeToggle.Content = "Mode réel (verrouille le PC)";
         SimulationBadge.Visibility = real ? Visibility.Collapsed : Visibility.Visible;
+        _tray?.Update(_runtime.LastSnap?.Etat, real);
     }
 
     private void DemoCheck_Click(object sender, RoutedEventArgs e) => SetDemo(DemoCheck.IsChecked == true);
@@ -411,7 +442,8 @@ public partial class MainWindow : Window
     {
         bool wasReal = _runtime.Controller.RealMode;
         _runtime.SetDemo(on);
-        if (on && wasReal) UpdateModeBadge();
+        if (on && wasReal) ApplyRealModeUi();
+        else if (!on) ApplyRealModeUi();
         RealModeToggle.IsEnabled = !on;
     }
 
@@ -528,6 +560,9 @@ public partial class MainWindow : Window
         _verifier = new PxkVerifier(key);
         _runtime.Verifier = _verifier;
         _runtime.ResetEngineAfterKeyChange();
+        if (_settings.ModeReel && !_runtime.Demo)
+            _runtime.Controller.SetRealMode(true);
+        ApplyRealModeUi();
         RefreshKeyStatus();
         string keyId = Convert.ToHexString(PxkVerifier.ComputeKeyId(key)).ToLowerInvariant();
         _journal.Info(LogCategory.Ui, $"nouvelle clé d'appairage générée et enregistrée (DPAPI) ; clé présente keyId={keyId} ; QR affiché");
@@ -1110,12 +1145,130 @@ public partial class MainWindow : Window
         RefreshDeverrouillageUi();
     }
 
+    private void InitTray()
+    {
+        try
+        {
+            _tray = new TrayIconService();
+            _tray.OpenRequested += () => Dispatcher.BeginInvoke(ShowFromTray);
+            _tray.QuitRequested += () => Dispatcher.BeginInvoke(RequestExit);
+            _tray.RealModeToggleRequested += want => Dispatcher.BeginInvoke(() =>
+            {
+                if (want)
+                {
+                    if (!TryEnableRealMode(fromTray: true))
+                        ApplyRealModeUi();
+                    else
+                        ApplyRealModeUi();
+                }
+                else
+                {
+                    SetRealModePersisted(false);
+                    _journal.Info(LogCategory.Ui, "menu tray : réel → simulation (persisté)");
+                    ApplyRealModeUi();
+                }
+            });
+            _tray.Update(_runtime.LastSnap?.Etat, _runtime.Controller.RealMode);
+        }
+        catch (Exception ex)
+        {
+            _journal.Info(LogCategory.Sys, "icône tray indisponible : " + ex.Message);
+            _tray = null;
+        }
+    }
+
+    private void StartShowSignalWatch()
+    {
+        if (Application.Current is not App app || app.ShowSignal is null) return;
+        var signal = app.ShowSignal;
+        _showSignalCts = new CancellationTokenSource();
+        var token = _showSignalCts.Token;
+        _ = Task.Run(() =>
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    if (signal.WaitForShowRequest(TimeSpan.FromMilliseconds(500)))
+                        Dispatcher.BeginInvoke(ShowFromTray);
+                }
+                catch (ObjectDisposedException) { break; }
+                catch (OperationCanceledException) { break; }
+            }
+        }, token);
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (_exitGate.IsExiting || _sessionEnding) return;
+        if (WindowState == WindowState.Minimized)
+            HideToTray(showBalloon: true);
+    }
+
+    private void OnApplicationSessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        // Ne jamais bloquer l'arrêt de Windows.
+        _sessionEnding = true;
+        e.Cancel = false;
+        _exitGate.TryArm();
+    }
+
+    private void HideToTray(bool showBalloon)
+    {
+        if (_exitGate.IsExiting || _sessionEnding) return;
+        ShowInTaskbar = false;
+        Hide();
+        if (showBalloon)
+            _tray?.ShowFirstHideBalloonOnce();
+        _tray?.Update(_runtime.LastSnap?.Etat, _runtime.Controller.RealMode);
+    }
+
+    private void ShowFromTray()
+    {
+        if (_exitGate.IsExiting) return;
+        ShowInTaskbar = true;
+        Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+    }
+
+    /// <summary>Sortie réelle : Quitter / auto-maj / SessionEnding / Shutdown interne.</summary>
+    private void RequestExit()
+    {
+        _exitGate.TryArm();
+        if (Dispatcher.CheckAccess())
+            Close();
+        else
+            Dispatcher.BeginInvoke(Close);
+    }
+
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        var action = CloseDecision.ForClose(_exitGate.IsExiting, _sessionEnding);
+        if (action == CloseAction.HideToTray)
+        {
+            e.Cancel = true;
+            HideToTray(showBalloon: true);
+            return;
+        }
+
+        // Sortie réelle — même si la fenêtre était cachée.
+        e.Cancel = false;
+        _showSignalCts?.Cancel();
+        try { _showSignalCts?.Dispose(); } catch { /* optionnel */ }
+        _showSignalCts = null;
+        try { Application.Current.SessionEnding -= OnApplicationSessionEnding; } catch { /* optionnel */ }
+        try { StateChanged -= OnWindowStateChanged; } catch { /* optionnel */ }
+
         _timer.Stop();
         _deverrouillageRefreshTimer.Stop();
         _autoUpdateTimer?.Stop();
         try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { /* optionnel */ }
+        try { _tray?.Dispose(); } catch { /* optionnel */ }
+        _tray = null;
         _deverrouillage.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _bleWatcher.Dispose();
         _runtime.ShutdownController();

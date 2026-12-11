@@ -66,7 +66,7 @@ public sealed class DeverrouillageHost : IAsyncDisposable
             _server = UnlockPipeServer.FromUserSealedKey(IsSessionLocked);
             _server.Start();
             _status = "Déverrouillage : pipe actif (expérimental)";
-            _journal.Info(LogCategory.Sys, "déverrouillage : serveur de pipe démarré (simulation OK si Win+L)");
+            _journal.Info(LogCategory.Sys, "déverrouillage : serveur de pipe démarré (OK aussi si Win+L manuel)");
         }
         catch (Exception ex)
         {

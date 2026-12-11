@@ -207,15 +207,32 @@ public sealed class ProximityRuntime
     public void SetDemo(bool on)
     {
         if (on == _demo) return;
+        // Demo force la simulation runtime ; ne touche PAS à ModeReel persisté.
         if (on && _controller.RealMode)
             _controller.SetRealMode(false);
         _demo = on;
         _engine.Reset();
         _controller = RecreateController();
+        if (!on && _settings.ModeReel)
+            _controller.SetRealMode(true);
         _demoStart = MonoClock.Now;
         _journal.Info(LogCategory.Ui, on
             ? "signal de démonstration ACTIVÉ (aucune annonce Bluetooth prise en compte)"
             : "signal de démonstration désactivé");
+    }
+
+    /// <summary>
+    /// Suspend / reprise (calibrage, etc.) : ne modifie ni RealMode runtime ni ModeReel persisté.
+    /// </summary>
+    public void SuspendController(bool suspended) => _controller.Suspended = suspended;
+
+    /// <summary>Applique ModeReel des réglages au contrôleur (sans écrire reglages.json).</summary>
+    public void ApplyPersistedRealMode()
+    {
+        if (_demo) return;
+        bool want = _settings.ModeReel;
+        if (want == _controller.RealMode) return;
+        _controller.SetRealMode(want);
     }
 
     public void ApplySettings(ProximitySettings s)
@@ -236,8 +253,6 @@ public sealed class ProximityRuntime
     }
 
     public void ShutdownController() => _controller.Shutdown();
-
-    public void SuspendController(bool suspended) => _controller.Suspended = suspended;
 
     private ActionController CreateController() =>
         new(new WindowsSystemActions(), msg => _journal.Write(LogLevel.Info, LogCategory.Fsm, msg));

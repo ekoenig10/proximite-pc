@@ -196,7 +196,8 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
 }
 
 /// <summary>
-/// Applique les decisions du moteur. SIMULATION par defaut (jamais persistee).
+/// Applique les decisions du moteur. Part en simulation jusqu'à <see cref="SetRealMode"/> ;
+/// la persistance du choix est dans <c>ProximitySettings.ModeReel</c> (défaut true).
 /// Garde-fous : scanner en erreur = jamais de verrouillage ; PROCHE stable ≥ 5 s requis ;
 /// au plus un verrouillage / 2 min ; apres un verrouillage, il faut a nouveau un PROCHE stable.
 /// Silence (PERDU) apres PROCHE stable → verrouillage (decision LOIN) : le drapeau
@@ -225,7 +226,7 @@ public sealed class ActionController
         _log = log;
     }
 
-    /// <summary>true = actions reelles ; false (defaut) = simulation. Jamais persiste.</summary>
+    /// <summary>true = actions reelles ; false = simulation (état runtime ; persistance = ModeReel).</summary>
     public bool RealMode { get; private set; }
 
     public bool Suspended { get; set; }

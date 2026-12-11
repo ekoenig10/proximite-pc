@@ -6,7 +6,7 @@ namespace ProximitePC.Engine;
 
 public enum UiThemeKind { Dark, Light, System }
 
-/// <summary>Reglages utilisateur (seuils du moteur et options). Le mode reel n'est JAMAIS persiste.</summary>
+/// <summary>Reglages utilisateur (seuils du moteur et options). ModeReel est persisté (défaut true).</summary>
 public sealed class ProximitySettings
 {
     /// <summary>Quantile haut (estimation de la proximite : robuste aux creux dus au corps / a la main).</summary>
@@ -63,6 +63,12 @@ public sealed class ProximitySettings
     /// Absent d'un ancien reglages.json → true (rétro-compatible).
     /// </summary>
     public bool AutoUpdate { get; set; } = true;
+
+    /// <summary>
+    /// Mode réel (verrouillage LockWorkStation). Défaut true ; absent d'un ancien
+    /// reglages.json → true. Un choix volontaire « simulation » (false) est conservé.
+    /// </summary>
+    public bool ModeReel { get; set; } = true;
 
     public ProximitySettings Clone() => (ProximitySettings)MemberwiseClone();
 
@@ -168,7 +174,6 @@ public static class SettingsStore
         var dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
         var tmp = path + ".tmp";
-        // Le mode reel n'est jamais dans ce fichier (pas de propriete RealMode).
         File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Options));
         File.Move(tmp, path, overwrite: true);
     }
