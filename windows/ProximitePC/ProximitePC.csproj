@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -8,7 +8,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RootNamespace>ProximitePC</RootNamespace>
     <AssemblyName>ProximitePC</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -29,6 +28,8 @@
     <NuGetAudit>true</NuGetAudit>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- Règles secondaires : ne cassent pas le build tant que le découpage UI / cultures n'est pas fini. -->
+    <!-- WFAC010 : le DPI per-monitor v2 reste déclaré dans app.manifest (WPF ; ApplicationHighDpiMode ne s'applique pas à un hôte WPF). -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <WarningsNotAsErrors>CA1305;CA1001;CA1859;CA1861;CA1870;CA1069;CA1707;CA1716;CA1806</WarningsNotAsErrors>
   </PropertyGroup>
 
