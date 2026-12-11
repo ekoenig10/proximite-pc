@@ -6,6 +6,10 @@ namespace ProximitePC;
 public partial class App : Application
 {
     private SingleInstanceMutex? _singleInstance;
+    private SingleInstanceSignal? _showSignal;
+
+    /// <summary>Signal pour réafficher la fenêtre (1ʳᵉ instance).</summary>
+    internal SingleInstanceSignal? ShowSignal => _showSignal;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,17 +43,19 @@ public partial class App : Application
 
         if (!acquired)
         {
-            MessageBox.Show("ProximitePC est déjà en cours d'exécution.", "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            // 2ᵉ instance : demander à la 1ʳᵉ de réafficher, puis quitter silencieusement.
+            _ = SingleInstanceSignal.TryRequestShow();
             Shutdown();
             return;
         }
 
+        _showSignal = new SingleInstanceSignal();
         base.OnStartup(e);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _showSignal?.Dispose();
         _singleInstance?.Dispose();
         base.OnExit(e);
     }
