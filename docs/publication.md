@@ -37,7 +37,7 @@ Le workflow `.github/workflows/release.yml` est en `workflow_dispatch` uniquemen
 
 ## CI (intégration continue)
 
-`.github/workflows/ci.yml` : gitleaks, build+tests .NET (windows-latest), build+tests Android debug (ubuntu-latest, SDK de l’image + `platforms;android-34` / `build-tools;34.0.0` selon `compileSdk = 34`). Pas de signature, pas d’upload de release.
+`.github/workflows/ci.yml` : gitleaks, build provider C++ (MSVC), build+tests .NET avec DLL embarquée (windows-latest), build+tests Android debug (ubuntu-latest). Pas de signature, pas d’upload de release.
 
 ## Schéma `versionCode` (référence)
 
@@ -45,7 +45,9 @@ Tag / version `MAJOR.MINOR.PATCH` → `versionCode = MAJOR×10000 + MINOR×100 +
 
 Exemples : `1.1.0` → `10100`, `1.6.1` → `10601`. L’APK peut rester figée (ex. 1.6.1) tandis que l’exe avance (notes dans `version.json`).
 
-Artifacts de release attendus : `ProximitePC.exe` (+ `.sha256` / `.minisig`), `ProximitePC.apk` (+ `.sha256` / `.minisig`), `version.json` (+ `.minisig`), éventuellement `ProximitePC-Deverrouillage.zip`. Noms alignés sur `UpdateChecker.Parse`.
+Artifacts de release attendus : `ProximitePC.exe` (+ `.sha256` / `.minisig`), `ProximitePC.apk` (+ `.sha256` / `.minisig`), `version.json` (+ `.minisig`). Noms alignés sur `UpdateChecker.Parse`.
+
+**Module Déverrouillage (1.7.0+)** : plus de zip séparé — la DLL est embarquée dans l’exe ; installation via Réglages (UAC). L’asset historique `ProximitePC-Deverrouillage.zip` (1.5.0) peut être retiré des prochaines releases (garder éventuellement sur les anciennes notes).
 
 ## Règles de mise à jour (clients)
 

@@ -2,7 +2,7 @@
 
 Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
 
-Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.6.5** / **APK 1.6.1** (`version.json` : versionCode 10601 + `exeSha256`). Module Déverrouillage : **1.5.0**.
+Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.7.0** / **APK 1.6.1** (`version.json` : versionCode 10601 + `exeSha256`). Module Déverrouillage : **intégré à l’exe** (plus de zip séparé).
 
 ![ProximitePC thème sombre](docs/img/exe-theme-sombre.png)
 
@@ -14,7 +14,6 @@ Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.6.5** / **APK 1.
 |---------|-------------|---------|
 | `ProximitePC.exe` | [GitHub Releases](https://github.com/ekoenig10/proximite-pc/releases/latest) | publié avec chaque release (`ProximitePC.exe.sha256`) |
 | `ProximitePC.apk` | idem | `ProximitePC.apk.sha256` |
-| `ProximitePC-Deverrouillage.zip` | idem (optionnel) | module déverrouillage (+ `.minisig` / `.sha256`) — pas dans l’exe |
 | `version.json` | idem | + signatures `.minisig` (minisign / Ed25519) |
 
 Les hashes exacts de chaque version sont dans les notes de release et les fichiers `.sha256` joints. Les builds locaux de développement notent aussi les SHA dans [`docs/progression-1.2.md`](docs/progression-1.2.md).
@@ -40,7 +39,7 @@ Les hashes exacts de chaque version sont dans les notes de release et les fichie
 2. Lancer l’exe : toujours en **mode réel** (verrouille la session au LOIN confirmé). La croix masque dans la zone de notification.
 3. Bouton **Afficher le QR d’appairage** → scanner avec le téléphone (ou coller la clé hex à la main).
 4. Calibrer (collé / 2 m / 5 m / 10 m) si les seuils par défaut ne conviennent pas.
-5. (Optionnel) Section **Déverrouillage** : installer le module (UAC admin), autoriser le mot de passe, cocher l’auto — voir [`docs/deverrouillage-interface.md`](docs/deverrouillage-interface.md).
+5. (Optionnel) **Déverrouillage Windows** dans Réglages : **Installer / Mettre à jour le module** (UAC), enregistrer le mot de passe, activer — puis test Win+L. Après une maj auto de l’exe, un bandeau peut demander de mettre à jour le module.
 
 ## Fonctionnement
 

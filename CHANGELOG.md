@@ -3,6 +3,22 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.7.0] - 2026-12-11
+
+### Ajouté
+
+- **Module Windows intégré** : sources C++ sous `windows/module-deverrouillage/`, DLL embarquée dans `ProximitePC.exe` (version + SHA-256), installation / mise à jour / désinstallation en 1 clic (UAC) depuis Réglages — plus besoin de zip / Setup / scripts séparés.
+- **Interface** : section « Déverrouillage Windows » unifiée (état Non installé / Mise à jour disponible / À jour, compte, diagnostic events.log, boutons Installer / Mettre à jour / Désinstaller).
+- **CI** : compilation MSVC du provider C++ + harnais ; l’exe de test embarque la DLL.
+
+### Corrigé
+
+- **Autologon** : `dwDefault=NO_DEFAULT` tant que non prêt, latch `_autoLogonArmed` après `CredentialsChanged`, journal forcé de `GetCredentialCount` / `SetSelected` / `GetSerialization`, `deltaMs` via `%d` (wvsprintfW).
+
+### Modifié
+
+- Exe **1.7.0** ; APK reste **1.6.1** ; asset `ProximitePC-Deverrouillage.zip` plus nécessaire pour les nouvelles installs (l’historique 1.5.0 peut rester sur GitHub).
+
 ## [1.6.6] - 2026-12-11
 
 ### Corrigé
