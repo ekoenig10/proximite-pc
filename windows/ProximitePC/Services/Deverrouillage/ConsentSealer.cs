@@ -1,7 +1,6 @@
 using System.IO;
 using System.Security;
 using System.Security.Cryptography;
-using Microsoft.Win32;
 using ProximiteDeverrouillage.Seal;
 
 namespace ProximitePC.Services.Deverrouillage;
@@ -15,21 +14,24 @@ public sealed class ConsentSealer : IPasswordConsentSealer
     private readonly string _blobPath;
     private readonly string _pubKeyPath;
     private readonly string _statePath;
+    private readonly IRegistryProbe _registry;
 
     public ConsentSealer(
         string? blobPath = null,
         string? pubKeyPath = null,
-        string? statePath = null)
+        string? statePath = null,
+        IRegistryProbe? registry = null)
     {
         _blobPath = blobPath ?? DeverrouillagePaths.SealedPasswordPath;
         _pubKeyPath = pubKeyPath ?? DeverrouillagePaths.PublicKeyPath;
         _statePath = statePath ?? DeverrouillagePaths.StatePath;
+        _registry = registry ?? new RealRegistryProbe();
     }
 
     public PasswordSealResult SealWithConsent(SecureString password, bool consentGiven)
     {
         if (!consentGiven)
-            return new PasswordSealResult(false, "Cochez la case de consentement pour continuer.");
+            return new PasswordSealResult(false, "Cochez la case pour enregistrer votre mot de passe.");
         if (password.Length == 0)
             return new PasswordSealResult(false, "Saisissez votre mot de passe.");
         if (!File.Exists(_pubKeyPath))
@@ -65,10 +67,14 @@ public sealed class ConsentSealer : IPasswordConsentSealer
             state.Utilisateur = user;
             state.KeyBackend = sealedResult.KeyBackend;
             state.UsedTpm = sealedResult.UsedTpm;
-            state.Message = "Mot de passe scellé depuis ProximitePC.";
+            state.Message = "Mot de passe enregistré depuis ProximitePC.";
             state.Save(_statePath);
-            TryWriteRegistryIdentity(1, 0, domain, user);
-            return new PasswordSealResult(true, "Mot de passe autorisé et scellé.");
+
+            var reg = DeverrouillageRegistry.TryWriteIdentity(_registry, 1, 0, domain, user);
+            if (!reg.Ok)
+                return new PasswordSealResult(false, reg.Message);
+
+            return new PasswordSealResult(true, "Mot de passe enregistré.");
         }
         catch (UnauthorizedAccessException)
         {
@@ -77,7 +83,7 @@ public sealed class ConsentSealer : IPasswordConsentSealer
         }
         catch (Exception ex)
         {
-            return new PasswordSealResult(false, "Échec du scellement : " + ex.GetType().Name);
+            return new PasswordSealResult(false, "Échec de l'enregistrement : " + ex.GetType().Name);
         }
     }
 
@@ -86,15 +92,15 @@ public sealed class ConsentSealer : IPasswordConsentSealer
         if (!File.Exists(_pubKeyPath))
             return new PasswordSealTestResult(false, "Clé publique machine absente.");
         if (!File.Exists(_blobPath))
-            return new PasswordSealTestResult(false, "Blob scellé absent.");
+            return new PasswordSealTestResult(false, "Mot de passe enregistré absent.");
         var len = new FileInfo(_blobPath).Length;
         if (len < 64)
-            return new PasswordSealTestResult(false, "Blob scellé trop court (format invalide).");
+            return new PasswordSealTestResult(false, "Fichier mot de passe trop court (format invalide).");
         if (!File.Exists(PipeKeySealer.UserBlobPath))
-            return new PasswordSealTestResult(false, "Clé pipe utilisateur absente.");
+            return new PasswordSealTestResult(false, "Clé de communication absente.");
         // Ne desceller JAMAIS en clair — présence + taille seulement.
         return new PasswordSealTestResult(true,
-            $"Scellement OK (blob {len} o, clé publique et clé pipe présentes).");
+            $"Enregistrement OK (fichier {len} o, clé publique et clé de communication présentes).");
     }
 
     public PasswordRevokeResult RevokeUserArtifacts()
@@ -111,7 +117,7 @@ public sealed class ConsentSealer : IPasswordConsentSealer
         }
         catch (UnauthorizedAccessException)
         {
-            adminHint = "Le blob machine exige parfois les droits admin (désinstaller le module).";
+            adminHint = "Le fichier machine exige parfois les droits admin (désinstaller le module).";
         }
         catch { /* ignore */ }
 
@@ -132,7 +138,7 @@ public sealed class ConsentSealer : IPasswordConsentSealer
         }
         catch (UnauthorizedAccessException)
         {
-            adminHint ??= "cle-pipe-system.bin non effaçable sans admin — utilisez « Désinstaller le module ».";
+            adminHint ??= "Fichier système non effaçable sans admin — utilisez « Désinstaller le module ».";
         }
         catch { /* ignore */ }
 
@@ -143,35 +149,16 @@ public sealed class ConsentSealer : IPasswordConsentSealer
         state.UsedTpm = false;
         state.Message = "Révocation utilisateur.";
         try { state.Save(_statePath); } catch { /* ignore */ }
-        TryWriteRegistryIdentity(0, 0, null, null);
+
+        var reg = DeverrouillageRegistry.TryWriteIdentity(_registry, 0, 0, null, null);
+        string? regHint = reg.Ok ? null : reg.Message;
 
         bool ok = deletedBlob || deletedPipeUser || !File.Exists(_blobPath);
         var msg = ok
-            ? "Blob et/ou clé pipe utilisateur effacés."
+            ? "Mot de passe enregistré effacé."
             : "Rien à effacer ou accès refusé.";
         if (adminHint is not null) msg += " " + adminHint;
-        return new PasswordRevokeResult(ok, msg, NeedsAdminForRemainder: adminHint is not null);
-    }
-
-    private static void TryWriteRegistryIdentity(int actif, int besoinResaisie, string? domain, string? user)
-    {
-        void Write(RegistryKey? k)
-        {
-            if (k is null) return;
-            using (k)
-            {
-                k.SetValue("Actif", actif, RegistryValueKind.DWord);
-                k.SetValue("BesoinResaisie", besoinResaisie, RegistryValueKind.DWord);
-                if (!string.IsNullOrEmpty(domain))
-                    k.SetValue("Domaine", domain, RegistryValueKind.String);
-                if (!string.IsNullOrEmpty(user))
-                    k.SetValue("Utilisateur", user, RegistryValueKind.String);
-            }
-        }
-
-        try { Write(Registry.LocalMachine.OpenSubKey(@"SOFTWARE\ProximitePC\Deverrouillage", writable: true)); }
-        catch { /* ACL absente */ }
-        try { Write(Registry.CurrentUser.CreateSubKey(@"SOFTWARE\ProximitePC\Deverrouillage")); }
-        catch { /* silencieux */ }
+        if (regHint is not null) msg += " " + regHint;
+        return new PasswordRevokeResult(ok && reg.Ok, msg, NeedsAdminForRemainder: adminHint is not null || !reg.Ok);
     }
 }

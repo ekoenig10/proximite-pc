@@ -26,8 +26,19 @@ public class DeverrouillageUiTests
     private sealed class MemReg : IRegistryProbe
     {
         public HashSet<string> Keys { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, Dictionary<string, int>> Dwords { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool KeyExists(RegistryHive hive, string subKey) =>
             Keys.Contains(hive + "\\" + subKey);
+        public bool TryGetDword(RegistryHive hive, string subKey, string name, out int value)
+        {
+            value = 0;
+            if (!Dwords.TryGetValue(hive + "\\" + subKey, out var map)) return false;
+            return map.TryGetValue(name, out value);
+        }
+        public RegistryWriteResult TryWriteValues(
+            RegistryHive hive, string subKey,
+            IReadOnlyList<RegistryValueWrite> values, bool createIfMissing) =>
+            RegistryWriteResult.Success();
     }
 
     private sealed class FakeElevated : IElevatedProcessLauncher
@@ -97,17 +108,22 @@ public class DeverrouillageUiTests
         files.Lengths[DeverrouillagePaths.SealedPasswordPath] = 256;
         files.Files.Add(DeverrouillagePaths.PipeKeyUserPath);
         files.Files.Add(DeverrouillagePaths.PublicKeyPath);
+        reg.Keys.Add(RegistryHive.CurrentUser + "\\" + DeverrouillageRegistry.SubKey);
+        reg.Dwords[RegistryHive.CurrentUser + "\\" + DeverrouillageRegistry.SubKey] =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["Actif"] = 1, ["BesoinResaisie"] = 0 };
 
         var settings = new ProximitySettings { DeverrouillageAutomatiqueExperimental = true };
         var svc = new DeverrouillageStatusService(files, reg);
         var notReady = svc.Evaluate(settings, "HÉSITANT", -70, phoneProcheAuthRecent: false);
         Assert.False(notReady.ReadyToUnlock);
         Assert.Contains(notReady.Missing, m => m.Contains("PROCHE", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Actif et prêt", notReady.ResumeText);
 
         var ready = svc.Evaluate(settings, "PROCHE", -65, phoneProcheAuthRecent: true);
         Assert.True(ready.ReadyToUnlock);
-        Assert.Empty(ready.Missing);
-        Assert.Equal("Prêt à déverrouiller", ready.ResumeText);
+        Assert.True(ready.ConfiguredReady);
+        Assert.Equal(DeverrouillageStatusKind.ActifEtPret, ready.StatusKind);
+        Assert.Equal("Actif et prêt", ready.ResumeText);
     }
 
     [Fact]
@@ -133,10 +149,14 @@ public class DeverrouillageUiTests
         files.Files.Add(DeverrouillagePaths.SealedPasswordPath);
         files.Lengths[DeverrouillagePaths.SealedPasswordPath] = 200;
         files.Files.Add(DeverrouillagePaths.PipeKeyUserPath);
+        reg.Keys.Add(RegistryHive.CurrentUser + "\\" + DeverrouillageRegistry.SubKey);
+        reg.Dwords[RegistryHive.CurrentUser + "\\" + DeverrouillageRegistry.SubKey] =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["Actif"] = 1, ["BesoinResaisie"] = 0 };
         var full = svc.Evaluate(new ProximitySettings(), "RECHERCHE", null, false);
         Assert.True(full.CanEnableOption);
         Assert.True(full.CanRevoke);
         Assert.True(full.CanTestSeal);
+        Assert.Equal(DeverrouillageStatusKind.Desactive, full.StatusKind);
     }
 
     [Fact]

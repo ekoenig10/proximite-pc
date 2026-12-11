@@ -1,5 +1,6 @@
 using System.IO;
 using System.Security;
+using System.Security.AccessControl;
 using Microsoft.Win32;
 
 namespace ProximitePC.Services.Deverrouillage;
@@ -12,10 +13,20 @@ public interface IFileSystemProbe
     long? FileLength(string path);
 }
 
-/// <summary>Lecture registre seule (détection CLSID).</summary>
+/// <summary>Registre injectable (détection CLSID + identité déverrouillage HKLM/HKCU).</summary>
 public interface IRegistryProbe
 {
     bool KeyExists(RegistryHive hive, string subKey);
+    bool TryGetDword(RegistryHive hive, string subKey, string name, out int value);
+    /// <summary>
+    /// Écriture. createIfMissing=false → ouverture SetValue|QueryValues uniquement (ACL Setup HKLM).
+    /// createIfMissing=true → CreateSubKey (HKCU).
+    /// </summary>
+    RegistryWriteResult TryWriteValues(
+        RegistryHive hive,
+        string subKey,
+        IReadOnlyList<RegistryValueWrite> values,
+        bool createIfMissing);
 }
 
 /// <summary>ShellExecute verb runas — jamais appelé réellement dans les tests.</summary>
@@ -58,6 +69,71 @@ public sealed class RealRegistryProbe : IRegistryProbe
             return k is not null;
         }
         catch { return false; }
+    }
+
+    public bool TryGetDword(RegistryHive hive, string subKey, string name, out int value)
+    {
+        value = 0;
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+            using var k = baseKey.OpenSubKey(subKey, writable: false);
+            if (k is null) return false;
+            var raw = k.GetValue(name);
+            if (raw is int i) { value = i; return true; }
+            if (raw is long l) { value = (int)l; return true; }
+            return false;
+        }
+        catch { return false; }
+    }
+
+    public RegistryWriteResult TryWriteValues(
+        RegistryHive hive,
+        string subKey,
+        IReadOnlyList<RegistryValueWrite> values,
+        bool createIfMissing)
+    {
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+            RegistryKey? key;
+            if (createIfMissing)
+            {
+                key = baseKey.CreateSubKey(subKey, writable: true);
+            }
+            else
+            {
+                // Droits minimaux = ACL Setup (SetValue + ReadKey), sans CreateSubKey.
+                key = baseKey.OpenSubKey(
+                    subKey,
+                    RegistryKeyPermissionCheck.ReadWriteSubTree,
+                    RegistryRights.SetValue | RegistryRights.QueryValues);
+                if (key is null)
+                    return RegistryWriteResult.KeyMissing();
+            }
+
+            if (key is null)
+                return RegistryWriteResult.Failed("ouverture registre impossible");
+
+            using (key)
+            {
+                foreach (var v in values)
+                    key.SetValue(v.Name, v.Value, v.Kind);
+            }
+            return RegistryWriteResult.Success();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return RegistryWriteResult.AccessDenied(DeverrouillageRegistry.AccessDeniedUserMessage);
+        }
+        catch (SecurityException)
+        {
+            return RegistryWriteResult.AccessDenied(DeverrouillageRegistry.AccessDeniedUserMessage);
+        }
+        catch (Exception ex)
+        {
+            return RegistryWriteResult.Failed("écriture registre échouée : " + ex.GetType().Name);
+        }
     }
 }
 
