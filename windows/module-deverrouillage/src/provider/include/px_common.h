@@ -43,6 +43,7 @@ const wchar_t* ResolveEventsLogPath(wchar_t* buf, size_t cch);
 /**
  * Journal UTF-8 sans secret. `motif` sert au rate-limit (~1 ligne/s) sauf force=true
  * (changements d'état / erreurs ponctuelles).
+ * LogEventf utilise wvsprintfW : formats limités (%d/%u/%lu/%s) — pas %lld (sinon « ld » littéral).
  */
 void LogEvent(const wchar_t* level, const wchar_t* motif, const wchar_t* detail, bool force = false);
 void LogEventf(const wchar_t* level, const wchar_t* motif, bool force, const wchar_t* fmt, ...);
