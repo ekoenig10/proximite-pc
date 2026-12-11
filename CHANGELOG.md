@@ -3,6 +3,18 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.6.3] - 2026-12-11
+
+### Corrigé
+
+- **Déverrouillage** : écriture du registre machine (HKLM) avec les seuls droits SetValue+QueryValues (ACL Setup) ; échec remonté clairement si la clé machine n'est pas mise à jour ; statut UI aligné sur le provider (HKLM prioritaire sur HKCU).
+- **Veille** : à la reprise (PowerMode Resume ou trou de minuteur &gt; ~10 s), le silence de veille n'est plus compté — pas de faux verrouillage ; un vrai silence ≥ `PerduApresSec` après reprise verrouille toujours.
+- **Interface** : libellés français courants sans coupure, panneau Déverrouillage simplifié (une ligne d'état, étape utile, paramètres avancés repliés), détails techniques repliés.
+
+### Modifié
+
+- Exe **1.6.3** ; APK reste **1.6.1** ; module Déverrouillage reste **1.5.0**.
+
 ## [1.6.2] - 2026-12-11
 
 ### Ajouté
