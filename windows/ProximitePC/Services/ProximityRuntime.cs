@@ -12,7 +12,6 @@ public sealed class ProximityRuntime
     private readonly IBleAdvertisementSource _ble;
     private readonly Journal _journal;
     private readonly DeviceAnon _deviceAnon = new();
-    private readonly SignalSimulator _sim = new();
     private readonly AdvertisementDeduper _deduper = new();
     private readonly ConcurrentDictionary<ulong, double> _devices = new();
     private readonly object _authLock = new();
@@ -29,9 +28,7 @@ public sealed class ProximityRuntime
     private double _lastRateLogT = double.NegativeInfinity;
     private volatile bool _scannerOk = true;
     private string _scannerMsg = "démarrage…";
-    private bool _demo;
-    private double _demoStart;
-    private double _lastDemoSample = double.NegativeInfinity;
+    private double _lastForcedSample = double.NegativeInfinity;
     private double _lastTickMono;
     /// <summary>Trou de minuteur au-delà duquel on traite comme une reprise de veille.</summary>
     public const double SleepGapThresholdSec = 10.0;
@@ -80,7 +77,6 @@ public sealed class ProximityRuntime
     }
 
     public EngineSnapshot? LastSnap { get; private set; }
-    public bool Demo => _demo;
     public bool ScannerOk => _scannerOk;
     public string ScannerMsg => _scannerMsg;
 
@@ -121,7 +117,7 @@ public sealed class ProximityRuntime
         bool authenticated = authAge is not null && authAge.Value <= _settings.PerduApresSec;
         int deviceCount = _devices.Count(kv => now - kv.Value <= 10);
         var ctx = new ProximityDisplayContext(
-            _settings, _demo, _scannerOk, _scannerMsg, _verifier, _controller, deviceCount, now, authenticated);
+            _settings, _scannerOk, _scannerMsg, _verifier, _controller, deviceCount, now, authenticated);
         return ProximityDisplayMapper.Map(s, ctx);
     }
 
@@ -154,14 +150,14 @@ public sealed class ProximityRuntime
         }
         _lastTickMono = now;
 
-        if (_demo && !_forcePerdu && now - _lastDemoSample >= 0.25)
+        // --force-rssi (captures / tests) : injecte un RSSI fixe sans générateur de démo.
+        if (_forceRssi is not null && !_forcePerdu && now - _lastForcedSample >= 0.25)
         {
-            _lastDemoSample = now;
-            double rssi = _forceRssi ?? _sim.Next(now - _demoStart);
-            AcceptSample(now, rssi);
+            _lastForcedSample = now;
+            AcceptSample(now, _forceRssi.Value);
             lock (_authLock) _lastAuthT = now;
         }
-        else if (_demo && _forcePerdu)
+        else if (_forceRssi is not null && _forcePerdu)
         {
             lock (_authLock) _lastAuthT = null;
         }
@@ -170,8 +166,8 @@ public sealed class ProximityRuntime
         LastSnap = snap;
         bool authenticated;
         lock (_authLock)
-            authenticated = _demo || (_lastAuthT is not null && now - _lastAuthT.Value <= _settings.PerduApresSec);
-        bool scannerError = !_demo && !_scannerOk;
+            authenticated = _lastAuthT is not null && now - _lastAuthT.Value <= _settings.PerduApresSec;
+        bool scannerError = !_scannerOk;
         _controller.Process(snap, scannerError: scannerError, authenticated: authenticated);
 
         _journal.Detailed(LogCategory.Filtre,
@@ -232,36 +228,8 @@ public sealed class ProximityRuntime
         }
     }
 
-    public void SetDemo(bool on)
-    {
-        if (on == _demo) return;
-        // Demo force la simulation runtime ; ne touche PAS à ModeReel persisté.
-        if (on && _controller.RealMode)
-            _controller.SetRealMode(false);
-        _demo = on;
-        _engine.Reset();
-        _controller = RecreateController();
-        if (!on && _settings.ModeReel)
-            _controller.SetRealMode(true);
-        _demoStart = MonoClock.Now;
-        _journal.Info(LogCategory.Ui, on
-            ? "signal de démonstration ACTIVÉ (aucune annonce Bluetooth prise en compte)"
-            : "signal de démonstration désactivé");
-    }
-
-    /// <summary>
-    /// Suspend / reprise (calibrage, etc.) : ne modifie ni RealMode runtime ni ModeReel persisté.
-    /// </summary>
+    /// <summary>Suspend / reprise (calibrage, etc.).</summary>
     public void SuspendController(bool suspended) => _controller.Suspended = suspended;
-
-    /// <summary>Applique ModeReel des réglages au contrôleur (sans écrire reglages.json).</summary>
-    public void ApplyPersistedRealMode()
-    {
-        if (_demo) return;
-        bool want = _settings.ModeReel;
-        if (want == _controller.RealMode) return;
-        _controller.SetRealMode(want);
-    }
 
     public void ApplySettings(ProximitySettings s)
     {
@@ -285,12 +253,6 @@ public sealed class ProximityRuntime
     private ActionController CreateController() =>
         new(new WindowsSystemActions(), msg => _journal.Write(LogLevel.Info, LogCategory.Fsm, msg));
 
-    private ActionController RecreateController()
-    {
-        _controller.Shutdown();
-        return CreateController();
-    }
-
     private void AcceptSample(double t, double rssi)
     {
         _engine.AddSample(t, rssi);
@@ -302,13 +264,6 @@ public sealed class ProximityRuntime
         _devices[a.Address] = a.T;
         string anon = _deviceAnon.Hash(a.Address);
         long tMs = (long)(a.T * 1000);
-
-        if (_demo)
-        {
-            _journal.Detailed(LogCategory.Ble,
-                $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=ignoré(démo) doublon=non");
-            return;
-        }
 
         var v = _verifier;
 

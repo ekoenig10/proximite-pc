@@ -31,7 +31,6 @@ public class RealModeStartupGuardTests
     {
         var sys = new FakeSystem();
         var c = new ActionController(sys, _ => { });
-        c.SetRealMode(true);
         Assert.False(c.SeenClose);
 
         // Silence / perdu dès le démarrage
@@ -49,7 +48,6 @@ public class RealModeStartupGuardTests
     {
         var sys = new FakeSystem();
         var c = new ActionController(sys, _ => { });
-        c.SetRealMode(true);
         HoldStableProche(c, 0);
         c.Process(Snap(30, ProximityState.Loin, Decision.Loin), false);
         Assert.Contains("lock", sys.Calls);
@@ -69,7 +67,6 @@ public class RealModeStartupGuardTests
     {
         var sys = new FakeSystem();
         var c = new ActionController(sys, _ => { });
-        c.SetRealMode(true);
         // Même après un faux positif de PROCHE trop court + scanner KO
         c.Process(Snap(0, ProximityState.Proche, Decision.Proche), scannerError: true);
         c.Process(Snap(2, ProximityState.Loin, Decision.Loin), scannerError: true);
@@ -86,7 +83,6 @@ public class RealModeStartupGuardTests
         // Nouveau contrôleur = nouveau processus (SeenClose = false)
         var sys = new FakeSystem();
         var c = new ActionController(sys, _ => { });
-        c.SetRealMode(true); // comme ModeReel=true au boot
         Assert.False(c.SeenClose);
         c.Process(Snap(1, ProximityState.Loin, Decision.Loin), false, authenticated: true);
         c.Process(Snap(5, ProximityState.Perdu, Decision.Loin, silence: 8), false, authenticated: false);

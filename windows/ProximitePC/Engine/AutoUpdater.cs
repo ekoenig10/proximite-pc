@@ -42,7 +42,6 @@ public interface IUpdateHost
     string CurrentExePath { get; }
     string UpdateDirectory { get; }
     string StateDirectory { get; }
-    bool RealMode { get; }
     int CurrentProcessId { get; }
     DateTime UtcNow { get; }
     bool CanWriteExeDirectory();
@@ -167,7 +166,7 @@ public sealed class AutoUpdater
                 info.LatestVersion,
                 ct).ConfigureAwait(false);
 
-            // Mode réel désormais persisté + garde-fou _seenClose au redémarrage :
+            // Garde-fou _seenClose au redémarrage :
             // application auto sûre (pas de verrouillage immédiat). PendingReady reste
             // pour ApplyPendingIfAny (ex. maj déjà téléchargée avant 1.6.2).
             return ApplyDownloaded(info.LatestVersion, dest);
@@ -434,12 +433,10 @@ public sealed class LiveUpdateGateway : IUpdateGateway
 /// <summary>Hôte production : swap exe + lancement + accusé fichier.</summary>
 public sealed class LiveUpdateHost : IUpdateHost
 {
-    private readonly Func<bool> _realMode;
     private readonly Action _shutdown;
 
-    public LiveUpdateHost(Func<bool> realMode, Action shutdown)
+    public LiveUpdateHost(Action shutdown)
     {
-        _realMode = realMode;
         _shutdown = shutdown;
         var exe = Environment.ProcessPath
                   ?? Path.Combine(AppContext.BaseDirectory, AutoUpdater.ExeFileName);
@@ -456,7 +453,6 @@ public sealed class LiveUpdateHost : IUpdateHost
     public string CurrentExePath { get; }
     public string UpdateDirectory { get; }
     public string StateDirectory { get; }
-    public bool RealMode => _realMode();
     public int CurrentProcessId => Environment.ProcessId;
     public DateTime UtcNow => DateTime.UtcNow;
 

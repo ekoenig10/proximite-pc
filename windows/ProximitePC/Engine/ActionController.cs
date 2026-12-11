@@ -10,8 +10,8 @@ public interface ISystemActions
     /// <summary>Réveil écran sans commande MonitorPower (entrée minimale / ES_DISPLAY_REQUIRED ponctuel).</summary>
     void WakeDisplay();
     /// <summary>
-    /// Maintient le scan actif en mode réel (PowerRequest System+Execution, sans Display).
-    /// Libérée en simulation / arrêt. N'empêche pas une veille manuelle utilisateur.
+    /// Maintient le scan actif (PowerRequest System+Execution, sans Display).
+    /// Libérée à l'arrêt. N'empêche pas une veille manuelle utilisateur.
     /// </summary>
     void SetScanPowerHold(bool hold);
 }
@@ -196,8 +196,8 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
 }
 
 /// <summary>
-/// Applique les decisions du moteur. Part en simulation jusqu'à <see cref="SetRealMode"/> ;
-/// la persistance du choix est dans <c>ProximitySettings.ModeReel</c> (défaut true).
+/// Point d'extension unique des actions système liées à la proximité (lock / réveil).
+/// Toujours en mode réel (1.6.6+) : LockWorkStation au LOIN, réveil au PROCHE.
 /// Garde-fous : scanner en erreur = jamais de verrouillage ; PROCHE stable ≥ 5 s requis ;
 /// au plus un verrouillage / 2 min ; apres un verrouillage, il faut a nouveau un PROCHE stable.
 /// Silence (PERDU) apres PROCHE stable → verrouillage (decision LOIN) : le drapeau
@@ -224,10 +224,9 @@ public sealed class ActionController
     {
         _system = system;
         _log = log;
+        AcquirePowerHold();
+        _log("actions proximité : verrouillage (LockWorkStation) au LOIN — pas d'extinction ecran forcee");
     }
-
-    /// <summary>true = actions reelles ; false = simulation (état runtime ; persistance = ModeReel).</summary>
-    public bool RealMode { get; private set; }
 
     public bool Suspended { get; set; }
 
@@ -262,26 +261,6 @@ public sealed class ActionController
             $"p75={Fmt(snap.Haut)} p45={Fmt(snap.Bas)} pente={Fmt(snap.Pente)} n={snap.AnnoncesFenetre}";
     }
 
-    public void SetRealMode(bool real)
-    {
-        if (real == RealMode) return;
-        RealMode = real;
-        _seenClose = false;
-        _procheSince = null;
-        _blockedLogged = false;
-        LastBlockReason = null;
-        if (real)
-        {
-            AcquirePowerHold();
-            _log("MODE REEL active : verrouillage (LockWorkStation) au LOIN — pas d'extinction ecran forcee");
-        }
-        else
-        {
-            ReleasePowerHold();
-            _log("MODE SIMULATION (aucune action reelle)");
-        }
-    }
-
     /// <summary>Appele a chaque tick avec l'etat courant.</summary>
     public void Process(EngineSnapshot snap, bool scannerError, bool authenticated = true)
     {
@@ -293,7 +272,6 @@ public sealed class ActionController
 
         if (decision == _lastDecision) return;
 
-        string prefix = RealMode ? "" : "[SIMULATION] ";
         switch (decision)
         {
             case Decision.Loin:
@@ -316,8 +294,8 @@ public sealed class ActionController
                 _log($"transition {_lastDecision?.ToString() ?? "-"} -> LOIN · {detail}");
                 if (snap.Now - _lastActionT >= AntiRebondSec)
                 {
-                    _log(prefix + $"verrouillage autorisé · {detail} → LockWorkStation");
-                    if (RealMode) Safe(_system.LockWorkstation);
+                    _log($"verrouillage autorisé · {detail} → LockWorkStation");
+                    Safe(_system.LockWorkstation);
                     _lastActionT = snap.Now;
                     _lastLockT = snap.Now;
                     // Exiger a nouveau un PROCHE stable avant tout autre verrouillage.
@@ -331,8 +309,7 @@ public sealed class ActionController
                 LastBlockReason = null;
                 _log($"transition {_lastDecision?.ToString() ?? "-"} -> PROCHE · {DescribeSnap(snap)}");
                 // Réveil immédiat à la 1re transition PROCHE (pas d'anti-rebond écran).
-                _log(prefix + "PROCHE → réveil écran (SendInput / ES_DISPLAY_REQUIRED ponctuel, sans MonitorPower)");
-                if (RealMode)
+                _log("PROCHE → réveil écran (SendInput / ES_DISPLAY_REQUIRED ponctuel, sans MonitorPower)");
                 {
                     var t0 = Stopwatch.GetTimestamp();
                     Safe(_system.WakeDisplay);
@@ -396,7 +373,7 @@ public sealed class ActionController
         if (!_powerHoldActive) return;
         _powerHoldActive = false;
         Safe(() => _system.SetScanPowerHold(false));
-        _log((RealMode ? "" : "[SIMULATION] ") + "demande alimentation scan : libérée");
+        _log("demande alimentation scan : libérée");
     }
 
     private void Safe(Action a)

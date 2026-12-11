@@ -87,7 +87,6 @@ public class LoinIntermittentEtSilenceTests
         var sys = new FakeSystem();
         var log = new List<string>();
         var ctrl = new ActionController(sys, log.Add);
-        ctrl.SetRealMode(true);
         HoldStableProche(ctrl, 0);
         sys.Calls.Clear();
         var final = eng.Evaluate(loinAt.Value);
@@ -98,7 +97,7 @@ public class LoinIntermittentEtSilenceTests
     }
 
     [Fact]
-    public void Silence_complet_apres_PROCHE_decision_LOIN_verrouille_en_reel_pas_en_simulation()
+    public void Silence_complet_apres_PROCHE_decision_LOIN_verrouille()
     {
         var eng = new ProximityEngine(Pilot(), startTime: 0);
         EngineStableProche(eng, 10);
@@ -122,23 +121,13 @@ public class LoinIntermittentEtSilenceTests
         var sysReal = new FakeSystem();
         var logReal = new List<string>();
         var cReal = new ActionController(sysReal, logReal.Add);
-        cReal.SetRealMode(true);
         HoldStableProche(cReal, 0);
         sysReal.Calls.Clear();
         // Silence : authenticated=false (comme ProximityRuntime après PerduApresSec)
         cReal.Process(perduLoin, scannerError: false, authenticated: false);
         Assert.Contains("lock", sysReal.Calls);
         Assert.Contains(logReal, l => l.Contains("verrouillage autorisé") && l.Contains("LockWorkStation"));
-
-        // Simulation : journal [SIMULATION], pas d'appel système
-        var sysSim = new FakeSystem();
-        var logSim = new List<string>();
-        var cSim = new ActionController(sysSim, logSim.Add);
-        Assert.False(cSim.RealMode);
-        HoldStableProche(cSim, 0);
-        cSim.Process(perduLoin with { Now = 40 }, scannerError: false, authenticated: false);
-        Assert.Empty(sysSim.Calls);
-        Assert.Contains(logSim, l => l.Contains("[SIMULATION]") && l.Contains("LockWorkStation"));
+        Assert.DoesNotContain(logReal, l => l.Contains("[SIMULATION]", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -195,7 +184,6 @@ public class LoinIntermittentEtSilenceTests
 
         var sys = new FakeSystem();
         var c = new ActionController(sys, _ => { });
-        c.SetRealMode(true);
         c.Process(Snap(20, ProximityState.Perdu, Decision.Loin, silence: 20), false, authenticated: false);
         Assert.DoesNotContain("lock", sys.Calls);
         Assert.False(c.SeenClose);
@@ -207,7 +195,6 @@ public class LoinIntermittentEtSilenceTests
         var sys = new FakeSystem();
         var log = new List<string>();
         var c = new ActionController(sys, log.Add);
-        c.SetRealMode(true);
         HoldStableProche(c, 0);
         sys.Calls.Clear();
         c.Process(Snap(30, ProximityState.Perdu, Decision.Loin, silence: 10), scannerError: true, authenticated: false);
@@ -249,7 +236,6 @@ public class LoinIntermittentEtSilenceTests
 
         var sys = new FakeSystem();
         var c = new ActionController(sys, _ => { });
-        c.SetRealMode(true);
         // Après un verrouillage simulé : SeenClose remis à false
         HoldStableProche(c, 0);
         c.Process(Snap(20, ProximityState.Loin, Decision.Loin), false);

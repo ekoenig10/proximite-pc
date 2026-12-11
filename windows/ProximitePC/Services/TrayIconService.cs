@@ -13,14 +13,12 @@ public sealed class TrayIconService : IDisposable
 {
     private readonly System.Windows.Forms.NotifyIcon _notify;
     private readonly System.Windows.Forms.ToolStripMenuItem _stateItem;
-    private readonly System.Windows.Forms.ToolStripMenuItem _realModeItem;
     private readonly Icon _icon;
     private bool _disposed;
     private bool _balloonShownThisSession;
 
     public event Action? OpenRequested;
     public event Action? QuitRequested;
-    public event Action<bool>? RealModeToggleRequested;
 
     public TrayIconService()
     {
@@ -29,7 +27,7 @@ public sealed class TrayIconService : IDisposable
         {
             Icon = _icon,
             Visible = true,
-            Text = TrayPresentation.Tooltip(null, false),
+            Text = TrayPresentation.Tooltip(null),
         };
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
@@ -41,19 +39,11 @@ public sealed class TrayIconService : IDisposable
             Enabled = false,
         };
 
-        _realModeItem = new System.Windows.Forms.ToolStripMenuItem(TrayPresentation.RealModeLabel)
-        {
-            CheckOnClick = true,
-        };
-        _realModeItem.Click += (_, _) => RealModeToggleRequested?.Invoke(_realModeItem.Checked);
-
         var quit = new System.Windows.Forms.ToolStripMenuItem(TrayPresentation.QuitLabel);
         quit.Click += (_, _) => QuitRequested?.Invoke();
 
         menu.Items.Add(open);
         menu.Items.Add(_stateItem);
-        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add(_realModeItem);
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add(quit);
         _notify.ContextMenuStrip = menu;
@@ -66,13 +56,11 @@ public sealed class TrayIconService : IDisposable
         };
     }
 
-    public void Update(ProximityState? etat, bool realMode)
+    public void Update(ProximityState? etat)
     {
         if (_disposed) return;
-        _notify.Text = TruncateTooltip(TrayPresentation.Tooltip(etat, realMode));
+        _notify.Text = TruncateTooltip(TrayPresentation.Tooltip(etat));
         _stateItem.Text = TrayPresentation.MenuStateLine(etat);
-        if (_realModeItem.Checked != realMode)
-            _realModeItem.Checked = realMode;
     }
 
     public void ShowFirstHideBalloonOnce()

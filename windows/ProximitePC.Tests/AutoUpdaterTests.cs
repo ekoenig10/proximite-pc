@@ -25,9 +25,8 @@ public class AutoUpdaterTests : IDisposable
         try { Directory.Delete(_dir, true); } catch { /* temp */ }
     }
 
-    private AutoUpdater Create(ProximitySettings? settings = null, bool realMode = false)
+    private AutoUpdater Create(ProximitySettings? settings = null)
     {
-        _host.RealMode = realMode;
         return new AutoUpdater(
             _gateway,
             _host,
@@ -137,27 +136,14 @@ public class AutoUpdaterTests : IDisposable
     }
 
     [Fact]
-    public async Task Mode_reel_applique_automatiquement_aussi()
+    public async Task Applique_automatiquement_en_mode_reel()
     {
-        // Depuis 1.6.2 ModeReel est persisté + garde-fou SeenClose au redémarrage.
         ArrangeNewer();
         _host.AckAppears = true;
-        var r = await Create(realMode: true).CheckAndApplyAsync();
+        var r = await Create().CheckAndApplyAsync();
         Assert.Equal(AutoUpdateOutcome.Applied, r);
         Assert.True(_host.SwapCalled);
         Assert.True(_host.ShutdownRequested);
-        Assert.Contains(_notices, n => n.Contains("installée", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
-    public async Task Simulation_applique_automatiquement()
-    {
-        ArrangeNewer();
-        _host.AckAppears = true;
-        var r = await Create(realMode: false).CheckAndApplyAsync();
-        Assert.Equal(AutoUpdateOutcome.Applied, r);
-        Assert.True(_host.SwapCalled);
-        Assert.False(_host.RollbackCalled);
         Assert.Contains(_notices, n => n.Contains("installée", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -191,19 +177,14 @@ public class AutoUpdaterTests : IDisposable
     }
 
     [Fact]
-    public void ModeReel_persiste_dans_reglages_defaut_true()
+    public void ModeReel_n_est_plus_ecrit_dans_reglages()
     {
         var path = Path.Combine(_dir, "avec-reel.json");
         var s = new ProximitySettings { AutoUpdate = false };
-        Assert.True(s.ModeReel);
         SettingsStore.Save(s, path);
         var text = File.ReadAllText(path);
-        Assert.Contains("ModeReel", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ModeReel", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("\"RealMode\"", text, StringComparison.Ordinal);
-        Assert.True(SettingsStore.Load(path).ModeReel);
-        // Contrôleur runtime part en simulation jusqu'à SetRealMode (appliqué au boot UI).
-        var c = new ActionController(new NoopSystem(), _ => { });
-        Assert.False(c.RealMode);
     }
 
     [Fact]
@@ -279,13 +260,6 @@ public class AutoUpdaterTests : IDisposable
         _gateway.Sha256Text = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899";
     }
 
-    private sealed class NoopSystem : ISystemActions
-    {
-        public void LockWorkstation() { }
-        public void WakeDisplay() { }
-        public void SetScanPowerHold(bool hold) { }
-    }
-
     private sealed class FakeGateway : IUpdateGateway
     {
         public UpdateInfo Info { get; set; } = new(false, "1.3.3", "1.3.3", null, null, null);
@@ -334,7 +308,6 @@ public class AutoUpdaterTests : IDisposable
         public string UpdateDirectory => Path.Combine(_root, "maj");
         public string StateDirectory => UpdateDirectory;
         public bool ExeWritable { get; set; } = true;
-        public bool RealMode { get; set; }
         public int CurrentProcessId => 4242;
         public DateTime UtcNow { get; set; } = new(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
         public bool AckAppears { get; set; } = true;

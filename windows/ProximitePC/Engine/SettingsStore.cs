@@ -6,7 +6,7 @@ namespace ProximitePC.Engine;
 
 public enum UiThemeKind { Dark, Light, System }
 
-/// <summary>Reglages utilisateur (seuils du moteur et options). ModeReel est persisté (défaut true).</summary>
+/// <summary>Reglages utilisateur (seuils du moteur et options).</summary>
 public sealed class ProximitySettings
 {
     /// <summary>Quantile haut (estimation de la proximite : robuste aux creux dus au corps / a la main).</summary>
@@ -54,7 +54,7 @@ public sealed class ProximitySettings
     /// <summary>
     /// Option expérimentale : serveur de pipe de déverrouillage (off par défaut).
     /// Requiert <c>%APPDATA%\ble-proximite\cle-pipe.dpapi</c> (consentement installateur D).
-    /// Fonctionne aussi en mode simulation (Win+L manuel) — le mode réel n'est pas requis pour émettre un jeton.
+    /// Win+L manuel suffit aussi pour émettre un jeton si la session est verrouillée.
     /// </summary>
     public bool DeverrouillageAutomatiqueExperimental { get; set; }
 
@@ -65,9 +65,10 @@ public sealed class ProximitySettings
     public bool AutoUpdate { get; set; } = true;
 
     /// <summary>
-    /// Mode réel (verrouillage LockWorkStation). Défaut true ; absent d'un ancien
-    /// reglages.json → true. Un choix volontaire « simulation » (false) est conservé.
+    /// Obsolète 1.6.6 : l'appli est toujours en mode réel. Ignoré à la lecture
+    /// (compat anciens reglages.json), jamais réécrit.
     /// </summary>
+    [JsonIgnore]
     public bool ModeReel { get; set; } = true;
 
     /// <summary>

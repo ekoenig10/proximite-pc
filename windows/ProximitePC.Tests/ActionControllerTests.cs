@@ -31,22 +31,19 @@ public class ActionControllerTests
     }
 
     [Fact]
-    public void Simulation_par_defaut_n_appelle_jamais_le_systeme()
+    public void Constructeur_prend_la_demande_alimentation_scan()
     {
         var (c, sys, log) = Make();
-        Assert.False(c.RealMode);
-        HoldStableProche(c);
-        c.Process(Snap(20, ProximityState.Loin, Decision.Loin), false);
-        Assert.Empty(sys.Calls);
-        Assert.Contains(log, l => l.Contains("[SIMULATION]") && l.Contains("LockWorkStation"));
+        Assert.Contains("hold-on", sys.Calls);
+        Assert.Contains(log, l => l.Contains("actions proximité", StringComparison.OrdinalIgnoreCase)
+            || l.Contains("LockWorkStation", StringComparison.Ordinal));
+        _ = c;
     }
 
     [Fact]
-    public void Mode_reel_verrouille_au_LOIN_apres_PROCHE_stable_sans_eteindre_ecran()
+    public void Verrouille_au_LOIN_apres_PROCHE_stable_sans_eteindre_ecran()
     {
         var (c, sys, _) = Make();
-        c.SetRealMode(true);
-        Assert.Contains("hold-on", sys.Calls);
         HoldStableProche(c);
         Assert.Contains("wake", sys.Calls);
         sys.Calls.Clear();
@@ -69,23 +66,20 @@ public class ActionControllerTests
     public void Retour_PROCHE_reveille_a_la_premiere_annonce_sans_attendre_anti_rebond()
     {
         var (c, sys, log) = Make();
-        c.SetRealMode(true);
         HoldStableProche(c, 0);
         c.Process(Snap(30, ProximityState.Loin, Decision.Loin), false);
         sys.Calls.Clear();
-        // Immédiatement après le verrou (anti-rebond 5 s non écoulé) : 1er PROCHE → wake
         c.Process(Snap(31, ProximityState.Proche, Decision.Proche), false);
         Assert.Contains("wake", sys.Calls);
         Assert.Contains(log, l => l.Contains("réveil") || l.Contains("reveil") || l.Contains("WakeDisplay") || l.Contains("écran"));
     }
 
     [Fact]
-    public void Mode_simulation_libere_la_demande_alimentation()
+    public void Shutdown_libere_la_demande_alimentation()
     {
         var (c, sys, _) = Make();
-        c.SetRealMode(true);
         Assert.Contains("hold-on", sys.Calls);
-        c.SetRealMode(false);
+        c.Shutdown();
         Assert.Contains("hold-off", sys.Calls);
     }
 
@@ -93,8 +87,6 @@ public class ActionControllerTests
     public void Garde_fou_jamais_vu_proche_stable()
     {
         var (c, sys, log) = Make();
-        c.SetRealMode(true);
-        // PROCHE trop bref (< 5 s)
         c.Process(Snap(0, ProximityState.Proche, Decision.Proche), false);
         c.Process(Snap(2, ProximityState.Loin, Decision.Loin), false);
         Assert.DoesNotContain("lock", sys.Calls);
@@ -104,9 +96,7 @@ public class ActionControllerTests
     [Fact]
     public void Silence_PERDU_apres_PROCHE_stable_verrouille_meme_si_non_authentifie()
     {
-        // Accord 10/12 : pas de signal = verrouillage. authenticated=false en silence (Runtime).
         var (c, sys, log) = Make();
-        c.SetRealMode(true);
         HoldStableProche(c);
         c.Process(Snap(30, ProximityState.Perdu, Decision.Loin), scannerError: false, authenticated: false);
         Assert.Contains("lock", sys.Calls);
@@ -117,7 +107,6 @@ public class ActionControllerTests
     public void Garde_fou_non_authentifie_sur_LOIN_avec_etat_non_PERDU()
     {
         var (c, sys, log) = Make();
-        c.SetRealMode(true);
         HoldStableProche(c);
         c.Process(Snap(30, ProximityState.Loin, Decision.Loin), scannerError: false, authenticated: false);
         Assert.DoesNotContain("lock", sys.Calls);
@@ -128,7 +117,6 @@ public class ActionControllerTests
     public void Garde_fou_scanner_en_erreur()
     {
         var (c, sys, _) = Make();
-        c.SetRealMode(true);
         HoldStableProche(c);
         c.Process(Snap(30, ProximityState.Loin, Decision.Loin), scannerError: true);
         Assert.DoesNotContain("lock", sys.Calls);
@@ -138,55 +126,49 @@ public class ActionControllerTests
     public void Apres_verrouillage_exige_PROCHE_stable_et_cooldown_2_min()
     {
         var (c, sys, _) = Make();
-        c.SetRealMode(true);
         HoldStableProche(c, 0);
         c.Process(Snap(30, ProximityState.Loin, Decision.Loin), false);
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
 
-        // Flicker PROCHE 1 s puis LOIN : pas de re-verrouillage
         sys.Calls.Clear();
         c.Process(Snap(40, ProximityState.Proche, Decision.Proche), false);
         c.Process(Snap(41, ProximityState.Loin, Decision.Loin), false);
         Assert.DoesNotContain("lock", sys.Calls);
 
-        // PROCHE stable 5 s mais encore dans les 2 minutes
         HoldStableProche(c, 50);
         c.Process(Snap(60, ProximityState.Loin, Decision.Loin), false);
         Assert.DoesNotContain("lock", sys.Calls);
         Assert.Contains("2", c.LastBlockReason ?? "");
 
-        // Après cooldown 120 s + PROCHE stable
         HoldStableProche(c, 160);
         c.Process(Snap(200, ProximityState.Loin, Decision.Loin), false);
         Assert.Contains("lock", sys.Calls);
     }
 
     [Fact]
-    public void Suspendu_aucune_action_et_changement_de_mode_exige_de_revoir_proche()
+    public void Suspendu_aucune_action()
     {
         var (c, sys, _) = Make();
-        c.SetRealMode(true);
         HoldStableProche(c);
-        c.SetRealMode(false);
-        c.SetRealMode(true);
         sys.Calls.Clear();
         c.Suspended = true;
         c.Process(Snap(30, ProximityState.Loin, Decision.Loin), false);
         Assert.Empty(sys.Calls);
         c.Suspended = false;
-        c.Process(Snap(31, ProximityState.Loin, Decision.Loin), false);
-        Assert.DoesNotContain("lock", sys.Calls);
+        // SeenClose encore vrai mais _lastDecision peut bloquer : forcer transition
+        c.Process(Snap(31, ProximityState.Hesitant, Decision.Hesitant), false);
+        c.Process(Snap(32, ProximityState.Loin, Decision.Loin), false);
+        Assert.Contains("lock", sys.Calls);
     }
 
     [Fact]
     public void Rejeu_incident_19h36_telephone_colle_zero_verrouillage_avec_nouveaux_garde_fous()
     {
         var (c, sys, _) = Make();
-        c.SetRealMode(true);
 
         HoldStableProche(c, 0);
         c.Process(Snap(16, ProximityState.Hesitant, Decision.Hesitant), false);
-        c.Process(Snap(24, ProximityState.Loin, Decision.Loin), false); // 1er lock
+        c.Process(Snap(24, ProximityState.Loin, Decision.Loin), false);
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
 
         c.Process(Snap(32, ProximityState.Proche, Decision.Proche), false);
@@ -198,5 +180,15 @@ public class ActionControllerTests
         c.Process(Snap(79, ProximityState.Hesitant, Decision.Hesitant), false);
         c.Process(Snap(91, ProximityState.Loin, Decision.Loin), false);
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
+    }
+
+    [Fact]
+    public void Journal_ne_contient_jamais_prefixe_SIMULATION()
+    {
+        var (c, sys, log) = Make();
+        HoldStableProche(c);
+        c.Process(Snap(30, ProximityState.Loin, Decision.Loin), false);
+        Assert.Contains("lock", sys.Calls);
+        Assert.DoesNotContain(log, l => l.Contains("[SIMULATION]", StringComparison.Ordinal));
     }
 }

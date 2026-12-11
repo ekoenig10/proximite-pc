@@ -70,7 +70,6 @@ public static class SettingsUiService
         JournalLevelUserChosen = current.JournalLevelUserChosen,
         DeverrouillageAutomatiqueExperimental = current.DeverrouillageAutomatiqueExperimental,
         AutoUpdate = current.AutoUpdate,
-        ModeReel = current.ModeReel,
         PanneauReglagesReplie = current.PanneauReglagesReplie,
     };
 

@@ -6,7 +6,6 @@ namespace ProximitePC.ViewModels;
 
 public readonly record struct ProximityDisplayContext(
     ProximitySettings Settings,
-    bool Demo,
     bool ScannerOk,
     string ScannerMsg,
     PxkVerifier Verifier,
@@ -34,7 +33,7 @@ public static class ProximityDisplayMapper
         vm.StateDotFill = brush;
 
         string detail;
-        if (!ctx.Verifier.HasKey && !ctx.Demo)
+        if (!ctx.Verifier.HasKey)
             detail = "Aucune clé d'appairage : appairez le téléphone (panneau Appairage).";
         else if (s.Haut is null)
             detail = s.Etat == ProximityState.Perdu
@@ -52,9 +51,8 @@ public static class ProximityDisplayMapper
         if (ctx.Controller.LastBlockReason is { } why) detail += " · LOIN sans action : " + why;
         vm.DetailText = detail;
 
-        vm.ScannerText = ctx.Demo ? "signal de démonstration (Bluetooth ignoré)"
-            : ctx.ScannerOk ? "scanner BLE : " + ctx.ScannerMsg : "scanner BLE en erreur : " + ctx.ScannerMsg;
-        vm.ScannerForeground = ctx.Demo || ctx.ScannerOk ? UiBrushes.Gray : UiBrushes.Red;
+        vm.ScannerText = ctx.ScannerOk ? "scanner BLE : " + ctx.ScannerMsg : "scanner BLE en erreur : " + ctx.ScannerMsg;
+        vm.ScannerForeground = ctx.ScannerOk ? UiBrushes.Gray : UiBrushes.Red;
 
         var inv = CultureInfo.InvariantCulture;
         vm.StSignal = s.Dernier is null ? "–" : $"{s.Dernier:0} dBm";
@@ -83,7 +81,7 @@ public static class ProximityDisplayMapper
         vm.StAuth = ctx.Authenticated ? "oui" : "non";
         vm.StAuthUseDefaultForeground = true;
         vm.AuthIconFill = ctx.Authenticated ? UiBrushes.Green : UiBrushes.Gray;
-        vm.StSource = ctx.Demo ? "démo (simulé)" : ctx.Authenticated ? "BLE chiffré PXK1" : "–";
+        vm.StSource = ctx.Authenticated ? "BLE chiffré PXK1" : "–";
         vm.StSilence = s.SilenceSec is null ? "–" : $"{s.SilenceSec:0.0} s";
         vm.StRejects = ctx.Verifier.Rejects.ToString();
         vm.StDevices = ctx.ActiveDeviceCount.ToString();

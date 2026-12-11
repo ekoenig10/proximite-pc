@@ -29,9 +29,9 @@ public class TrayAndCloseDecisionTests
     [Fact]
     public void Tooltip_et_menu_libellés_français()
     {
-        Assert.Equal("ProximitePC — Proche · Mode réel", TrayPresentation.Tooltip(ProximityState.Proche, true));
-        Assert.Equal("ProximitePC — Loin · Simulation", TrayPresentation.Tooltip(ProximityState.Loin, false));
-        Assert.Equal("ProximitePC — Perdu · Mode réel", TrayPresentation.Tooltip(ProximityState.Perdu, true));
+        Assert.Equal("ProximitePC — Proche", TrayPresentation.Tooltip(ProximityState.Proche));
+        Assert.Equal("ProximitePC — Loin", TrayPresentation.Tooltip(ProximityState.Loin));
+        Assert.Equal("ProximitePC — Perdu", TrayPresentation.Tooltip(ProximityState.Perdu));
         Assert.Equal("État : Proche", TrayPresentation.MenuStateLine(ProximityState.Proche));
         Assert.Equal("Ouvrir ProximitePC", TrayPresentation.OpenLabel);
         Assert.Equal("Quitter", TrayPresentation.QuitLabel);

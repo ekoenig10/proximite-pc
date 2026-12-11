@@ -45,7 +45,6 @@ public partial class MainWindow : Window
     private bool _quitAfterCapture;
     private double _captureDelaySec = 8;
     private UiThemeKind? _captureThemeOverride;
-    private bool _captureForceDemo;
     private double? _runtimeForceRssiAfterInit;
     private bool _runtimeForcePerduAfterInit;
     private double? _measureRateAfterInit;
@@ -72,9 +71,6 @@ public partial class MainWindow : Window
             || (themeToApply == UiThemeKind.System && ThemeApplier.IsSystemDark()));
         _verifier = new PxkVerifier(DpapiKeyStore.Load());
         _runtime = new ProximityRuntime(_bleWatcher, _journal, _settings, _verifier);
-        // Mode réel persisté : appliqué au démarrage si clé présente (sinon impossible).
-        if (_settings.ModeReel && _verifier.HasKey)
-            _runtime.Controller.SetRealMode(true);
         _deverrouillage = new DeverrouillageHost(_journal);
         var fs = new RealFileSystemProbe();
         _deverrouillageStatus = new DeverrouillageStatusService(fs, new RealRegistryProbe());
@@ -99,11 +95,11 @@ public partial class MainWindow : Window
         MainWindowUiBinder.ApplyThresholdForm(SettingsUiService.Format(_settings),
             TbEntree, TbSortie, TbLoin, TbConfirmLoin, TbConfirmTend, TbFenetre, TbPerdu, TbPente);
         GraphAutoScaleCheck.IsChecked = _settings.GraphAutoScale;
-        ThemeCombo.SelectedIndex = themeToApply switch
+        ThemeDarkToggle.IsChecked = themeToApply switch
         {
-            UiThemeKind.Light => 1,
-            UiThemeKind.System => 2,
-            _ => 0,
+            UiThemeKind.Light => false,
+            UiThemeKind.System => ThemeApplier.IsSystemDark(),
+            _ => true,
         };
         RefreshApkQr();
         RefreshKeyStatus();
@@ -126,21 +122,9 @@ public partial class MainWindow : Window
             _journal.Info(LogCategory.Sys, "seuils prudents actifs : ≤ 2 m = PROCHE, LOIN au-delà ~5 m (entrée/sortie/loin = "
                            + $"{_settings.EntreeProche:0}/{_settings.SortieProche:0}/{_settings.Loin:0} dBm)");
 
-        var args = Environment.GetCommandLineArgs();
-        if (_captureForceDemo || args.Contains("--demo"))
-        {
-            DemoCheck.IsChecked = true;
-            SetDemo(true);
-        }
-
-        string modeBoot = _runtime.Controller.RealMode
-            ? "MODE RÉEL (verrouille la session)"
-            : "MODE SIMULATION (aucune action réelle)";
-        _journal.Info(LogCategory.Sys, $"ProximitePC {UpdateChecker.CurrentVersion} démarré - {modeBoot} - clé d'appairage : " +
+        _journal.Info(LogCategory.Sys, $"ProximitePC {UpdateChecker.CurrentVersion} démarré - mode réel (verrouille la session) - clé d'appairage : " +
                        (_verifier.HasKey ? "présente" : "absente") +
-                       $" - ModeReel={_settings.ModeReel} - journal={SettingsUiService.LevelLabel(_settings.JournalLevel)} dossier={_journal.DirectoryPath}");
-        if (_settings.ModeReel && !_verifier.HasKey)
-            _journal.Info(LogCategory.Sys, "mode réel demandé mais clé absente : simulation jusqu'à l'appairage");
+                       $" - journal={SettingsUiService.LevelLabel(_settings.JournalLevel)} dossier={_journal.DirectoryPath}");
         _journal.Info(LogCategory.Sys, $"réglages : entrée={_settings.EntreeProche:0} sortie={_settings.SortieProche:0} loin={_settings.Loin:0} " +
                        $"fenêtre={_settings.FenetreSec:0.##}s confirm={_settings.ConfirmLoinSec:0.##}/{_settings.ConfirmTendanceSec:0.##}s " +
                        $"perdu={_settings.PerduApresSec:0.##}s pente={_settings.PenteTendance:0.##}");
@@ -154,11 +138,6 @@ public partial class MainWindow : Window
         {
             _timer.Start();
             _runtime.StartBle();
-            if (_captureForceDemo)
-            {
-                DemoCheck.IsChecked = true;
-                SetDemo(true);
-            }
             if (_runtime.MeasureRateSec is not null)
             {
                 _runtime.StartMeasureRate();
@@ -183,7 +162,7 @@ public partial class MainWindow : Window
         Application.Current.SessionEnding += OnApplicationSessionEnding;
         InitTray();
         StartShowSignalWatch();
-        ApplyRealModeUi();
+        _tray?.Update(_runtime.LastSnap?.Etat);
     }
 
     private void ParseCommandLine()
@@ -217,13 +196,11 @@ public partial class MainWindow : Window
             else if (args[i] == AutoUpdater.AckArgument) { if (i + 1 < args.Length) i++; }
             else if (args[i] is "--tray" or "--minimise" or "--minimize") _startHiddenInTray = true;
         }
-        if (args.Contains("--demo")) _captureForceDemo = true;
     }
 
     private void InitAutoUpdater()
     {
         _updateHost = new LiveUpdateHost(
-            () => _runtime.Controller.RealMode,
             () => Dispatcher.BeginInvoke(RequestExit));
         _autoUpdater = new AutoUpdater(
             new LiveUpdateGateway(),
@@ -281,7 +258,7 @@ public partial class MainWindow : Window
             StConfirm, StAuth, AuthIcon, StSource, StSilence, StRejects, StDevices, StTotal);
         ApplyApkVersionPanel();
         DrawGraph(snap, now);
-        _tray?.Update(snap.Etat, _runtime.Controller.RealMode);
+        _tray?.Update(snap.Etat);
     }
 
     private void DrawGraph(EngineSnapshot s, double now)
@@ -290,8 +267,8 @@ public partial class MainWindow : Window
         var v = _runtime.Verifier;
         if (s.Echantillons == 0)
         {
-            msg = !_runtime.Demo && !v.HasKey ? "Aucune clé d'appairage - appairez le téléphone (panneau de droite)."
-                : !_runtime.Demo && !_runtime.ScannerOk ? "Scanner Bluetooth en erreur : " + _runtime.ScannerMsg
+            msg = !v.HasKey ? "Aucune clé d'appairage - appairez le téléphone (panneau de droite)."
+                : !_runtime.ScannerOk ? "Scanner Bluetooth en erreur : " + _runtime.ScannerMsg
                 : "En attente d'annonces authentifiées du téléphone…";
         }
         GraphRenderer.Draw(GraphCanvas, new GraphData(
@@ -313,22 +290,14 @@ public partial class MainWindow : Window
         if (_runtime.LastSnap is not null) DrawGraph(_runtime.LastSnap, MonoClock.Now);
     }
 
-    private void ThemeCombo_Changed(object sender, SelectionChangedEventArgs e)
+    private void ThemeDarkToggle_Click(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded) return;
-        if (ThemeCombo.SelectedItem is not ComboBoxItem item) return;
-        var kind = ParseThemeTag(item.Tag as string);
+        var kind = ThemeDarkToggle.IsChecked == true ? UiThemeKind.Dark : UiThemeKind.Light;
         var old = _settings.Theme;
         ApplyTheme(kind, persist: _captureThemeOverride is null);
         _journal.Info(LogCategory.Ui, $"thème : {old} → {kind}");
     }
-
-    private static UiThemeKind ParseThemeTag(string? tag) => tag switch
-    {
-        "Light" => UiThemeKind.Light,
-        "System" => UiThemeKind.System,
-        _ => UiThemeKind.Dark,
-    };
 
     private void ApplyTheme(UiThemeKind kind, bool persist)
     {
@@ -382,75 +351,6 @@ public partial class MainWindow : Window
             _runtime.NotifyPowerResume();
     }
 
-    private void RealModeToggle_Click(object sender, RoutedEventArgs e)
-    {
-        if (RealModeToggle.IsChecked == true)
-        {
-            if (!TryEnableRealMode(fromTray: false))
-            {
-                RealModeToggle.IsChecked = false;
-                return;
-            }
-        }
-        else
-        {
-            SetRealModePersisted(false);
-            _journal.Info(LogCategory.Ui, "interrupteur mode : réel → simulation (persisté)");
-        }
-        ApplyRealModeUi();
-    }
-
-    private bool TryEnableRealMode(bool fromTray)
-    {
-        if (_runtime.Demo)
-        {
-            StyledDialog.ShowWarning(this, "ProximitePC",
-                "Le mode réel est interdit avec le signal de démonstration.");
-            return false;
-        }
-        if (!_runtime.Verifier.HasKey)
-        {
-            StyledDialog.ShowWarning(this, "ProximitePC",
-                "Appairez d'abord le téléphone : sans clé, aucun signal authentifié n'est possible.");
-            return false;
-        }
-        SetRealModePersisted(true);
-        _journal.Info(LogCategory.Ui, fromTray
-            ? "menu tray : simulation → réel (persisté)"
-            : "interrupteur mode : simulation → réel (persisté)");
-        return true;
-    }
-
-    private void SetRealModePersisted(bool real)
-    {
-        _settings.ModeReel = real;
-        _runtime.Settings = _settings;
-        try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
-        if (_runtime.Demo)
-            return;
-        _runtime.Controller.SetRealMode(real);
-    }
-
-    private void ApplyRealModeUi()
-    {
-        bool real = _runtime.Controller.RealMode;
-        RealModeToggle.IsChecked = real;
-        RealModeToggle.Content = "Mode réel (verrouille le PC)";
-        SimulationBadge.Visibility = real ? Visibility.Collapsed : Visibility.Visible;
-        _tray?.Update(_runtime.LastSnap?.Etat, real);
-    }
-
-    private void DemoCheck_Click(object sender, RoutedEventArgs e) => SetDemo(DemoCheck.IsChecked == true);
-
-    private void SetDemo(bool on)
-    {
-        bool wasReal = _runtime.Controller.RealMode;
-        _runtime.SetDemo(on);
-        if (on && wasReal) ApplyRealModeUi();
-        else if (!on) ApplyRealModeUi();
-        RealModeToggle.IsEnabled = !on;
-    }
-
     private void ApplyThresholds_Click(object sender, RoutedEventArgs e)
     {
         var form = MainWindowUiBinder.ReadThresholdForm(
@@ -492,12 +392,6 @@ public partial class MainWindow : Window
 
     private void Calibrate_Click(object sender, RoutedEventArgs e)
     {
-        if (_runtime.Demo)
-        {
-            StyledDialog.ShowInfo(this, "Calibrage",
-                "Désactivez le signal de démonstration : le calibrage exige le vrai signal du téléphone.");
-            return;
-        }
         if (!_runtime.Verifier.HasKey)
         {
             StyledDialog.ShowInfo(this, "Calibrage",
@@ -566,9 +460,6 @@ public partial class MainWindow : Window
         _verifier = new PxkVerifier(key);
         _runtime.Verifier = _verifier;
         _runtime.ResetEngineAfterKeyChange();
-        if (_settings.ModeReel && !_runtime.Demo)
-            _runtime.Controller.SetRealMode(true);
-        ApplyRealModeUi();
         RefreshKeyStatus();
         string keyId = Convert.ToHexString(PxkVerifier.ComputeKeyId(key)).ToLowerInvariant();
         _journal.Info(LogCategory.Ui, $"nouvelle clé d'appairage générée et enregistrée (DPAPI) ; clé présente keyId={keyId} ; QR affiché");
@@ -1185,7 +1076,11 @@ public partial class MainWindow : Window
             var result = _passwordSealer.SealWithConsent(pwd, consent);
             DeverrouillageActionMessage.Text = result.Message;
             if (result.Ok)
+            {
                 _journal.Info(LogCategory.Ui, "déverrouillage : mot de passe scellé (OK, aucun secret journalisé)");
+                // Nouvelle clé de pipe écrite : recharger le serveur pour rester synchro avec le module.
+                _deverrouillage.ReloadPipeKeyAfterMaterialChange();
+            }
             else if (!string.IsNullOrEmpty(result.Message))
                 _journal.Info(LogCategory.Ui, "déverrouillage : enregistrement — " + result.Message);
         }
@@ -1216,6 +1111,11 @@ public partial class MainWindow : Window
             try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
             _deverrouillage.ApplySettings(_settings);
         }
+        else
+        {
+            // Clé révoquée : arrêter le serveur même si l'option était déjà off côté UI.
+            _deverrouillage.ReloadPipeKeyAfterMaterialChange();
+        }
         _journal.Info(LogCategory.Ui, "déverrouillage : révocation utilisateur");
         RefreshDeverrouillageUi();
     }
@@ -1227,23 +1127,7 @@ public partial class MainWindow : Window
             _tray = new TrayIconService();
             _tray.OpenRequested += () => Dispatcher.BeginInvoke(ShowFromTray);
             _tray.QuitRequested += () => Dispatcher.BeginInvoke(RequestExit);
-            _tray.RealModeToggleRequested += want => Dispatcher.BeginInvoke(() =>
-            {
-                if (want)
-                {
-                    if (!TryEnableRealMode(fromTray: true))
-                        ApplyRealModeUi();
-                    else
-                        ApplyRealModeUi();
-                }
-                else
-                {
-                    SetRealModePersisted(false);
-                    _journal.Info(LogCategory.Ui, "menu tray : réel → simulation (persisté)");
-                    ApplyRealModeUi();
-                }
-            });
-            _tray.Update(_runtime.LastSnap?.Etat, _runtime.Controller.RealMode);
+            _tray.Update(_runtime.LastSnap?.Etat);
         }
         catch (Exception ex)
         {
@@ -1295,7 +1179,7 @@ public partial class MainWindow : Window
         Hide();
         if (showBalloon)
             _tray?.ShowFirstHideBalloonOnce();
-        _tray?.Update(_runtime.LastSnap?.Etat, _runtime.Controller.RealMode);
+        _tray?.Update(_runtime.LastSnap?.Etat);
     }
 
     private void ShowFromTray()

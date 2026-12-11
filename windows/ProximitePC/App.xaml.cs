@@ -38,7 +38,7 @@ public partial class App : Application
             _ =>
             {
                 // Même logique de dossier que LiveUpdateHost (exe courant après swap).
-                var host = new LiveUpdateHost(() => false, () => { });
+                var host = new LiveUpdateHost(() => { });
                 return host.UpdateDirectory;
             },
             _singleInstance,

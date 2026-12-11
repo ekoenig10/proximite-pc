@@ -31,7 +31,7 @@ public class UiVisibleCopyTests
         var settings = new ProximitySettings();
         var verifier = new PxkVerifier(null);
         var ctrl = new ActionController(new NoopSystem(), _ => { });
-        var ctx = new ProximityDisplayContext(settings, false, true, "ok", verifier, ctrl, 1, 10, true);
+        var ctx = new ProximityDisplayContext(settings, true, "ok", verifier, ctrl, 1, 10, true);
 
         var proche = ProximityDisplayMapper.Map(
             new EngineSnapshot(10, ProximityState.Proche, Decision.Proche, -60, -65, 0, -60, 0.2, 5, 1, -70, -50, -60, 2, 10, 10, false, 0, 5, false),
