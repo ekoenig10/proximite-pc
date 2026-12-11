@@ -3,6 +3,18 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.6.6] - 2026-12-11
+
+### Corrigé
+
+- **Déverrouillage** : après rescellement du mot de passe, le serveur de pipe recharge la nouvelle clé (synchro avec le module) ; rechargement aussi si `cle-pipe.dpapi` change ; arrêt à la révocation ; diagnostics sans secret.
+
+### Modifié
+
+- **Interface** : thème clair/sombre en interrupteur « Thème sombre » (accessible).
+- **Simulation** : mode simulation et signal de démonstration entièrement retirés — l'appli est toujours en mode réel ; `ModeReel` n'est plus écrit dans `reglages.json`.
+- Exe **1.6.6** ; APK reste **1.6.1** ; module Déverrouillage reste **1.5.0**.
+
 ## [1.6.5] - 2026-12-11
 
 ### Ajouté

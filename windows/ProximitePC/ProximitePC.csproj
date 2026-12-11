@@ -11,10 +11,10 @@
     <RootNamespace>ProximitePC</RootNamespace>
     <AssemblyName>ProximitePC</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.6.5</Version>
-    <AssemblyVersion>1.6.5.0</AssemblyVersion>
-    <FileVersion>1.6.5.0</FileVersion>
-    <InformationalVersion>1.6.5</InformationalVersion>
+    <Version>1.6.6</Version>
+    <AssemblyVersion>1.6.6.0</AssemblyVersion>
+    <FileVersion>1.6.6.0</FileVersion>
+    <InformationalVersion>1.6.6</InformationalVersion>
     <ApplicationIcon>Assets\ProximitePC.ico</ApplicationIcon>
     <Product>ProximitePC</Product>
     <Company>Enzo Koenig</Company>

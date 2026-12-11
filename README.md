@@ -37,8 +37,8 @@ Les hashes exacts de chaque version sont dans les notes de release et les fichie
 ### PC (Windows 10/11 x64)
 
 1. Copier `ProximitePC.exe` (portable, self-contained .NET 8) où vous voulez — **pas besoin d’installateur**.
-2. Lancer l’exe : **mode réel** par défaut (persisté dans `reglages.json` ; simulation possible et aussi mémorisée). La croix masque dans la zone de notification.
-3. Bouton **Afficher le QR d’appairage** → scanner avec le téléphone (ou coller la clé hex à la main) — requis pour activer le mode réel.
+2. Lancer l’exe : toujours en **mode réel** (verrouille la session au LOIN confirmé). La croix masque dans la zone de notification.
+3. Bouton **Afficher le QR d’appairage** → scanner avec le téléphone (ou coller la clé hex à la main).
 4. Calibrer (collé / 2 m / 5 m / 10 m) si les seuils par défaut ne conviennent pas.
 5. (Optionnel) Section **Déverrouillage** : installer le module (UAC admin), autoriser le mot de passe, cocher l’auto — voir [`docs/deverrouillage-interface.md`](docs/deverrouillage-interface.md).
 
