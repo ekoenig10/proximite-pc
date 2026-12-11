@@ -46,8 +46,12 @@ public sealed class Journal : IDisposable
     private LogLevel _minLevel = LogLevel.Detailed;
     private readonly Channel<string> _queue;
     private readonly Thread _writer;
+    private readonly ConcurrentQueue<ManualResetEventSlim> _flushWaiters = new();
     private volatile bool _disposed;
     private long _dropped;
+
+    /// <summary>Sentinelle FIFO : traitée après les lignes précédentes, réveille Flush.</summary>
+    private const string FlushSentinel = "\u0001__PXK_JOURNAL_FLUSH__";
 
     public Journal(string? directory = null)
     {
@@ -230,19 +234,30 @@ public sealed class Journal : IDisposable
             yield return f;
     }
 
-    /// <summary>Attend que la file soit vidée (tests / export / arrêt).</summary>
+    /// <summary>
+    /// Attend que toutes les lignes déjà en file soient écrites sur disque
+    /// (sentinelle FIFO + signal — déterministe, sans sleep fragile).
+    /// </summary>
     public void Flush(TimeSpan? timeout = null)
     {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
-        while (DateTime.UtcNow < deadline)
+        if (_disposed) return;
+        var wait = timeout ?? TimeSpan.FromSeconds(5);
+        using var signal = new ManualResetEventSlim(false);
+        _flushWaiters.Enqueue(signal);
+        if (!_queue.Writer.TryWrite(FlushSentinel))
         {
-            if (_queue.Reader.Count == 0)
+            try
             {
-                Thread.Sleep(20); // laisser le writer finir l'Append en cours
-                if (_queue.Reader.Count == 0) return;
+                if (_queue.Writer.WaitToWriteAsync().AsTask().Wait(wait))
+                    _queue.Writer.TryWrite(FlushSentinel);
             }
-            Thread.Sleep(10);
+            catch
+            {
+                // file fermée / dispose concurrent
+            }
         }
+        if (!signal.Wait(wait))
+            throw new TimeoutException("Journal.Flush : file non vidée dans le délai imparti.");
     }
 
     public void Dispose()
@@ -254,6 +269,10 @@ public sealed class Journal : IDisposable
         {
             // best-effort : thread arrière-plan
         }
+        while (_flushWaiters.TryDequeue(out var w))
+        {
+            try { w.Set(); } catch { /* dispose */ }
+        }
     }
 
     private void WriterLoop()
@@ -263,12 +282,30 @@ public sealed class Journal : IDisposable
             while (_queue.Reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult())
             {
                 while (_queue.Reader.TryRead(out var line))
+                {
+                    if (line == FlushSentinel)
+                    {
+                        // Une sentinelle = un waiter (FIFO : lignes précédentes déjà écrites).
+                        if (_flushWaiters.TryDequeue(out var w))
+                        {
+                            try { w.Set(); } catch { /* dispose concurrent */ }
+                        }
+                        continue;
+                    }
                     AppendUnlocked(line);
+                }
             }
         }
         catch
         {
             // thread journal : ne jamais remonter
+        }
+        finally
+        {
+            while (_flushWaiters.TryDequeue(out var w))
+            {
+                try { w.Set(); } catch { /* dispose */ }
+            }
         }
     }
 

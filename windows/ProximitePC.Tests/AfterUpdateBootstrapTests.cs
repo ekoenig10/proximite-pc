@@ -16,32 +16,35 @@ public class AfterUpdateBootstrapTests
     }
 
     [Fact]
-    public void Interblocage_evite_si_accuse_avant_attente()
+    public async Task Interblocage_evite_si_accuse_avant_attente()
     {
         // Ancien attend l'accusé ; nouveau écrit l'accusé puis attend le mutex.
+        // Synchronisation explicite : l'ancien est déjà en attente avant RunApresMaj
+        // (pas de course Task.Run vs thread principal sous charge CPU).
+        using var oldWaitingForAck = new ManualResetEventSlim(false);
         using var ackReady = new ManualResetEventSlim(false);
-        using var oldCanReleaseMutex = new ManualResetEventSlim(false);
-        using var mutexHeld = new ManualResetEventSlim(true);
+        using var mutexReleased = new ManualResetEventSlim(false);
 
-        var oldDone = Task.Run(() =>
+        var oldDone = Task.Factory.StartNew(() =>
         {
-            // Simule WaitForAck puis RequestShutdown / libération mutex
-            Assert.True(ackReady.Wait(TimeSpan.FromSeconds(2)));
-            oldCanReleaseMutex.Set();
-            mutexHeld.Reset(); // mutex « libéré »
-        });
+            oldWaitingForAck.Set();
+            Assert.True(ackReady.Wait(TimeSpan.FromSeconds(30)), "accusé non reçu par l'ancien processus");
+            mutexReleased.Set();
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        Assert.True(oldWaitingForAck.Wait(TimeSpan.FromSeconds(30)), "ancien processus non démarré");
 
         var hooks = new Hooks(
             writeAck: _ => ackReady.Set(),
             waitMutex: wait =>
             {
-                Assert.True(oldCanReleaseMutex.Wait(wait));
-                return !mutexHeld.IsSet;
+                Assert.True(mutexReleased.Wait(wait), "mutex non libéré après accusé");
+                return true;
             });
 
-        var steps = AfterUpdateBootstrap.RunApresMaj(1, hooks, TimeSpan.FromSeconds(2));
+        var steps = AfterUpdateBootstrap.RunApresMaj(1, hooks, TimeSpan.FromSeconds(30));
         Assert.Equal(new[] { "ack", "mutex" }, steps);
-        Assert.True(oldDone.Wait(TimeSpan.FromSeconds(2)));
+        await oldDone.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     private sealed class RecordingHooks : IAfterUpdateHooks
