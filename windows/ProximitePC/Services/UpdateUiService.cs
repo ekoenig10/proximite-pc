@@ -15,23 +15,30 @@ public static class UpdateUiService
         string? pendingReadyVersion = null)
     {
         var majOk = UpdateConfig.IsConfigured(settings);
-        var auto = settings.AutoUpdate ? "auto on" : "auto off";
-        var verif = lastCheckUtc is DateTime t
-            ? $" · vérif. {t.ToLocalTime():dd/MM HH:mm}"
-            : "";
-        var pending = string.IsNullOrWhiteSpace(pendingReadyVersion)
-            ? ""
-            : $" · {pendingReadyVersion} prête";
+        var current = UpdateChecker.CurrentVersion;
+        string suffix;
+        if (!string.IsNullOrWhiteSpace(pendingReadyVersion))
+            suffix = " · mise à jour disponible";
+        else if (majOk && settings.AutoUpdate)
+            suffix = " · à jour";
+        else if (majOk)
+            suffix = "";
+        else
+            suffix = "";
+
+        var detailTip = majOk
+            ? $"{UpdateConfig.EffectiveOwner(settings)}/{UpdateConfig.EffectiveRepo(settings)}"
+              + (settings.AutoUpdate ? " · mises à jour auto" : "")
+              + (lastCheckUtc is DateTime t ? $" · vérif. {t.ToLocalTime():dd/MM HH:mm}" : "")
+            : "Compte GitHub non configuré";
+
         return new UpdatePanelState(
-            VersionText: $"ProximitePC {UpdateChecker.CurrentVersion} · mises à jour : " +
-                         (majOk
-                             ? $"{UpdateConfig.EffectiveOwner(settings)}/{UpdateConfig.EffectiveRepo(settings)} ({auto}){verif}{pending}"
-                             : "Compte GitHub non configuré"),
+            VersionText: $"Version {current}{suffix}",
             UpdateButtonEnabled: true,
             UpdateButtonToolTip: majOk
                 ? (settings.AutoUpdate
-                    ? "Vérifie GitHub et applique la mise à jour signée si disponible (mode réel ou simulation)."
-                    : "Interroge la dernière release GitHub (une seule requête HTTPS).")
+                    ? "Vérifie et applique la mise à jour signée si disponible. " + detailTip
+                    : "Interroge la dernière version disponible. " + detailTip)
                 : "Compte GitHub non configuré — cliquer pour renseigner le compte.");
     }
 }

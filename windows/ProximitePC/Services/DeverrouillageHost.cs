@@ -17,7 +17,7 @@ public sealed class DeverrouillageHost : IAsyncDisposable
     private UnlockPipeServer? _server;
     private bool _sessionLocked;
     private bool _enabled;
-    private string _status = "Déverrouillage désactivé";
+    private string _status = "Désactivé";
     private DateTimeOffset? _lastNotifyProcheUtc;
 
     public DeverrouillageHost(Journal journal) => _journal = journal;
@@ -42,7 +42,7 @@ public sealed class DeverrouillageHost : IAsyncDisposable
         {
             StopSync();
             _enabled = false;
-            _status = "Déverrouillage désactivé";
+            _status = "Désactivé";
             _journal.Detailed(LogCategory.Sys, "déverrouillage : option off — pipe arrêté");
             return;
         }
@@ -51,7 +51,7 @@ public sealed class DeverrouillageHost : IAsyncDisposable
         {
             StopSync();
             _enabled = true;
-            _status = "Déverrouillage non configuré";
+            _status = "Mot de passe à enregistrer";
             _journal.Info(LogCategory.Sys, "déverrouillage : option on mais cle-pipe.dpapi absente");
             return;
         }
@@ -65,13 +65,13 @@ public sealed class DeverrouillageHost : IAsyncDisposable
         {
             _server = UnlockPipeServer.FromUserSealedKey(IsSessionLocked);
             _server.Start();
-            _status = "Déverrouillage : pipe actif (expérimental)";
+            _status = "Actif et prêt";
             _journal.Info(LogCategory.Sys, "déverrouillage : serveur de pipe démarré (OK aussi si Win+L manuel)");
         }
         catch (Exception ex)
         {
             _server = null;
-            _status = "Déverrouillage non configuré";
+            _status = "Mot de passe à enregistrer";
             _journal.Info(LogCategory.Sys, "déverrouillage : démarrage pipe échoué — " + ex.GetType().Name);
         }
     }

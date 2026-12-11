@@ -23,11 +23,11 @@ public static class ProximityDisplayMapper
 
         (string text, Brush brush) = s.Etat switch
         {
-            ProximityState.Proche => ("PROCHE", UiBrushes.Green),
-            ProximityState.Hesitant => ("HÉSITANT", UiBrushes.Amber),
-            ProximityState.Loin => ("LOIN", UiBrushes.Red),
-            ProximityState.Perdu => ("PERDU", UiBrushes.Red),
-            _ => ("RECHERCHE", UiBrushes.Gray),
+            ProximityState.Proche => ("Proche", UiBrushes.Green),
+            ProximityState.Hesitant => ("Signal intermédiaire", UiBrushes.Amber),
+            ProximityState.Loin => ("Loin", UiBrushes.Red),
+            ProximityState.Perdu => ("Téléphone non détecté", UiBrushes.Red),
+            _ => ("Recherche", UiBrushes.Gray),
         };
         vm.StateText = text;
         vm.StateForeground = brush;
