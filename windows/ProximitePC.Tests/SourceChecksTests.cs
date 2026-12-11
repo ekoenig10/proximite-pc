@@ -109,6 +109,29 @@ public class SourceChecksTests
     }
 
     [Fact]
+    public void Aucun_MessageBox_natif_hors_composant_dialogue()
+    {
+        // Zéro System.Windows.MessageBox / Forms.MessageBox dans l'exe (StyledDialog à la place).
+        var rx = new Regex(
+            @"\b(System\.Windows\.Forms\.)?MessageBox\s*\.\s*Show\b|\bSystem\.Windows\.MessageBox\b",
+            RegexOptions.CultureInvariant);
+        var offenders = new List<string>();
+        foreach (var path in CsFiles(Path.Combine("windows", "ProximitePC")))
+        {
+            var name = Path.GetFileName(path);
+            // Le composant lui-même ne doit pas non plus appeler MessageBox.
+            if (name.Equals("SourceChecksTests.cs", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var text = File.ReadAllText(path);
+            if (rx.IsMatch(text))
+                offenders.Add(Path.GetRelativePath(RepoRoot, path));
+        }
+
+        Assert.True(offenders.Count == 0,
+            "MessageBox natif interdit (utiliser StyledDialog) :\n" + string.Join("\n", offenders));
+    }
+
+    [Fact]
     public void Update_urls_limitees_a_github()
     {
         var files = new[]

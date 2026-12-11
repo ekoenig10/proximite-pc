@@ -1,5 +1,6 @@
 ﻿using System.Windows;
 using ProximitePC.Engine;
+using ProximitePC.Views;
 
 namespace ProximitePC;
 
@@ -17,8 +18,10 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             Log("ERREUR non geree (UI) : " + args.Exception);
-            MessageBox.Show("Erreur inattendue : " + args.Exception.Message + "\n\nDétails dans le journal.",
-                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Error);
+            StyledDialog.ShowError(
+                MainWindow,
+                "ProximitePC",
+                "Erreur inattendue : " + args.Exception.Message + "\n\nDétails dans le journal.");
             args.Handled = true;
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) => Log("ERREUR fatale : " + args.ExceptionObject);

@@ -231,7 +231,7 @@ public partial class MainWindow : Window
             _settings,
             msg => Dispatcher.BeginInvoke(() =>
             {
-                MessageBox.Show(this, msg, "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Information);
+                StyledDialog.ShowInfo(this, "Mises à jour", msg);
                 ApplyUpdatePanel();
             }),
             msg => _journal.Info(LogCategory.Sys, msg));
@@ -404,14 +404,14 @@ public partial class MainWindow : Window
     {
         if (_runtime.Demo)
         {
-            MessageBox.Show(this, "Le mode réel est interdit avec le signal de démonstration.", "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC",
+                "Le mode réel est interdit avec le signal de démonstration.");
             return false;
         }
         if (!_runtime.Verifier.HasKey)
         {
-            MessageBox.Show(this, "Appairez d'abord le téléphone : sans clé, aucun signal authentifié n'est possible.",
-                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC",
+                "Appairez d'abord le téléphone : sans clé, aucun signal authentifié n'est possible.");
             return false;
         }
         SetRealModePersisted(true);
@@ -494,14 +494,14 @@ public partial class MainWindow : Window
     {
         if (_runtime.Demo)
         {
-            MessageBox.Show(this, "Désactivez le signal de démonstration : le calibrage exige le vrai signal du téléphone.",
-                "Calibrage", MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.ShowInfo(this, "Calibrage",
+                "Désactivez le signal de démonstration : le calibrage exige le vrai signal du téléphone.");
             return;
         }
         if (!_runtime.Verifier.HasKey)
         {
-            MessageBox.Show(this, "Appairez d'abord le téléphone : le calibrage utilise uniquement le signal authentifié.",
-                "Calibrage", MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.ShowInfo(this, "Calibrage",
+                "Appairez d'abord le téléphone : le calibrage utilise uniquement le signal authentifié.");
             return;
         }
 
@@ -541,11 +541,13 @@ public partial class MainWindow : Window
     {
         if (DpapiKeyStore.Exists())
         {
-            var r = MessageBox.Show(this,
+            var r = StyledDialog.Show(this,
+                "Remplacer la clé d'appairage",
                 "Une clé d'appairage existe déjà.\n\nEn générer une nouvelle REMPLACE l'ancienne : le téléphone actuellement appairé " +
                 "ne sera plus reconnu tant que vous n'aurez pas scanné le nouveau QR.\n\nContinuer ?",
-                "Remplacer la clé d'appairage", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-            if (r != MessageBoxResult.Yes) return;
+                StyledDialogKind.Avertissement,
+                StyledDialogButtons.OuiNon);
+            if (r != StyledDialogResult.Oui) return;
         }
 
         byte[] key = DpapiKeyStore.GenerateKey();
@@ -556,8 +558,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Array.Clear(key);
-            MessageBox.Show(this, "Impossible d'enregistrer la clé : " + ex.Message, "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Error);
+            StyledDialog.ShowError(this, "ProximitePC",
+                "Impossible d'enregistrer la clé : " + ex.Message);
             return;
         }
 
@@ -694,14 +696,14 @@ public partial class MainWindow : Window
         var owner = GithubOwnerBox.Text.Trim();
         if (owner.Contains('/') || owner.Contains('\\') || owner.Contains(':') || owner.Contains(' '))
         {
-            MessageBox.Show(this, "Indiquez uniquement le nom du compte GitHub (sans URL ni dépôt).",
-                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC",
+                "Indiquez uniquement le nom du compte GitHub (sans URL ni dépôt).");
             return;
         }
         if (string.IsNullOrEmpty(owner))
         {
-            MessageBox.Show(this, "Compte GitHub non configuré : saisissez le nom du compte.",
-                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.ShowInfo(this, "ProximitePC",
+                "Compte GitHub non configuré : saisissez le nom du compte.");
             return;
         }
         var s = _settings.Clone();
@@ -721,9 +723,8 @@ public partial class MainWindow : Window
         var url = ApkUrlBox.Text.Trim();
         if (!UpdateConfig.IsAllowedUpdateUrl(url))
         {
-            MessageBox.Show(this,
-                "URL invalide : HTTPS vers github.com / objects.githubusercontent.com / release-assets.githubusercontent.com requis.",
-                "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC",
+                "URL invalide : HTTPS vers github.com / objects.githubusercontent.com / release-assets.githubusercontent.com requis.");
             return;
         }
         var s = _settings.Clone();
@@ -738,8 +739,7 @@ public partial class MainWindow : Window
     {
         if (!UpdateConfig.IsConfigured(_settings))
         {
-            MessageBox.Show(this, "Compte GitHub non configuré.", "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.ShowInfo(this, "ProximitePC", "Compte GitHub non configuré.");
             return;
         }
         ApkUrlBox.Text = UpdateConfig.DefaultApkUrl(_settings);
@@ -750,22 +750,21 @@ public partial class MainWindow : Window
     {
         if (!UpdateConfig.IsConfigured(_settings))
         {
-            MessageBox.Show(this, "Compte GitHub non configuré.", "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.ShowInfo(this, "ProximitePC", "Compte GitHub non configuré.");
             return;
         }
         var url = string.IsNullOrWhiteSpace(ApkUrlBox.Text) ? _settings.ApkUrl : ApkUrlBox.Text.Trim();
         if (!UpdateConfig.IsAllowedUpdateUrl(url))
         {
-            MessageBox.Show(this, "Lien APK invalide (hôte GitHub HTTPS requis).", "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC",
+                "Lien APK invalide (hôte GitHub HTTPS requis).");
             return;
         }
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Impossible d'ouvrir le navigateur : " + ex.Message, "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC",
+                "Impossible d'ouvrir le navigateur : " + ex.Message);
         }
     }
 
@@ -781,8 +780,8 @@ public partial class MainWindow : Window
         {
             AutoStartCheck.IsChecked = AutoStart.IsEnabled();
             _journal.Exception("démarrage automatique", ex);
-            MessageBox.Show(this, "Impossible de modifier le démarrage automatique : " + ex.Message, "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Error);
+            StyledDialog.ShowError(this, "ProximitePC",
+                "Impossible de modifier le démarrage automatique : " + ex.Message);
         }
     }
 
@@ -790,9 +789,8 @@ public partial class MainWindow : Window
     {
         if (!UpdateConfig.IsConfigured(_settings))
         {
-            MessageBox.Show(this,
-                "Compte GitHub non configuré. Renseignez le compte dans la section Application Android, puis réessayez.",
-                "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.ShowInfo(this, "Mises à jour",
+                "Compte GitHub non configuré. Renseignez le compte dans la section Application Android, puis réessayez.");
             GithubOwnerPanel.Visibility = Visibility.Visible;
             GithubMissingText.Visibility = Visibility.Visible;
             GithubOwnerBox.Focus();
@@ -805,10 +803,9 @@ public partial class MainWindow : Window
             {
                 if (!string.IsNullOrWhiteSpace(_autoUpdater.PendingReadyVersion))
                 {
-                    var conf = MessageBox.Show(this,
-                        $"Mise à jour {_autoUpdater.PendingReadyVersion} prête. Redémarrer maintenant pour l'installer ?",
-                        "Mises à jour", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-                    if (conf == MessageBoxResult.Yes)
+                    var conf = StyledDialog.ShowQuestion(this, "Mises à jour",
+                        $"Mise à jour {_autoUpdater.PendingReadyVersion} prête. Redémarrer maintenant pour l'installer ?");
+                    if (conf == StyledDialogResult.Oui)
                         _autoUpdater.ApplyPendingIfAny();
                     return;
                 }
@@ -818,15 +815,14 @@ public partial class MainWindow : Window
                 ApplyUpdatePanel();
                 if (outcome is AutoUpdateOutcome.UpToDate or AutoUpdateOutcome.AlreadyAttempted)
                 {
-                    MessageBox.Show(this, $"Vous avez la dernière version ({UpdateChecker.CurrentVersion}).",
-                        "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Information);
+                    StyledDialog.ShowInfo(this, "Mises à jour",
+                        $"Vous avez la dernière version ({UpdateChecker.CurrentVersion}).");
                 }
                 else if (outcome == AutoUpdateOutcome.DownloadedReady)
                 {
-                    var conf = MessageBox.Show(this,
-                        $"Mise à jour prête (mode réel). Redémarrer pour installer ?",
-                        "Mises à jour", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-                    if (conf == MessageBoxResult.Yes)
+                    var conf = StyledDialog.ShowQuestion(this, "Mises à jour",
+                        "Mise à jour prête (mode réel). Redémarrer pour installer ?");
+                    if (conf == StyledDialogResult.Oui)
                         _autoUpdater.ApplyPendingIfAny();
                 }
                 // Applied / Failed / RolledBack : notification déjà émise par AutoUpdater
@@ -838,16 +834,15 @@ public partial class MainWindow : Window
             ApplyUpdatePanel();
             if (!info.Available)
             {
-                MessageBox.Show(this, $"Vous avez la dernière version ({info.CurrentVersion}).", "Mises à jour",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
+                StyledDialog.ShowInfo(this, "Mises à jour",
+                    $"Vous avez la dernière version ({info.CurrentVersion}).");
             }
             else
             {
-                var r = MessageBox.Show(this,
-                    $"Version {info.LatestVersion} disponible (actuelle : {info.CurrentVersion}).\n\nOuvrir la page de téléchargement ?",
-                    "Mise à jour disponible", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                var r = StyledDialog.ShowQuestion(this, "Mise à jour disponible",
+                    $"Version {info.LatestVersion} disponible (actuelle : {info.CurrentVersion}).\n\nOuvrir la page de téléchargement ?");
                 var url = info.DownloadUrl ?? info.ReleaseUrl;
-                if (r == MessageBoxResult.Yes && url is not null)
+                if (r == StyledDialogResult.Oui && url is not null)
                 {
                     if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("URL de téléchargement non HTTPS.");
@@ -857,7 +852,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Vérification impossible : " + ex.Message, "Mises à jour", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "Mises à jour",
+                "Vérification impossible : " + ex.Message);
         }
         finally
         {
@@ -874,8 +870,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Impossible d'ouvrir le dossier des journaux : " + ex.Message, "ProximitePC",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC",
+                "Impossible d'ouvrir le dossier des journaux : " + ex.Message);
         }
     }
 
@@ -885,12 +881,12 @@ public partial class MainWindow : Window
         {
             var path = _journal.ExportCsv();
             _journal.Info(LogCategory.Ui, "export CSV journal : " + Path.GetFileName(path));
-            MessageBox.Show(this, "CSV journal exporté :\n" + path, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.ShowInfo(this, "ProximitePC", "CSV journal exporté :\n" + path);
         }
         catch (Exception ex)
         {
             _journal.Exception("export CSV journal", ex);
-            MessageBox.Show(this, "Export impossible : " + ex.Message, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC", "Export impossible : " + ex.Message);
         }
     }
 
@@ -911,12 +907,12 @@ public partial class MainWindow : Window
                     $"export t_ms={(long)(p.T * 1000)} rssi_brut={p.Rssi:0.0} outlier={(p.Outlier ? "oui" : "non")} decision={decision}");
             }
             _journal.Info(LogCategory.Ui, "export CSV graphe : " + Path.GetFileName(path) + $" ({raw.Length} points)");
-            MessageBox.Show(this, "CSV graphe exporté :\n" + path, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.ShowInfo(this, "ProximitePC", "CSV graphe exporté :\n" + path);
         }
         catch (Exception ex)
         {
             _journal.Exception("export CSV graphe", ex);
-            MessageBox.Show(this, "Export graphe impossible : " + ex.Message, "ProximitePC", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.ShowWarning(this, "ProximitePC", "Export graphe impossible : " + ex.Message);
         }
     }
 
