@@ -2,7 +2,7 @@
 
 ## Préparation
 
-Le dépôt `proximite-pc-depot` est la copie locale de travail. Push / remote uniquement avec accord explicite d’Enzo.
+Le dépôt `proximite-pc-depot` est la copie locale de travail. Push / remote / tag / release GitHub uniquement avec accord explicite d’Enzo.
 
 ## Compte et dépôt
 
@@ -21,26 +21,31 @@ https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.a
 https://github.com/ekoenig10/proximite-pc/releases/latest/download/version.json
 ```
 
-Le modèle `version.json` à la racine du dépôt utilise le même schéma ; la CI renseigne le `sha256` à la publication d’un tag.
+Le modèle `version.json` à la racine du dépôt utilise le même schéma ; le hash `exeSha256` / `sha256` APK est renseigné lors de la publication manuelle.
 
-## Secrets GitHub Actions (tag `v*`)
+## Flux de publication réel (local uniquement)
 
-| Secret | Contenu |
-|--------|---------|
-| `ANDROID_KEYSTORE_BASE64` | Keystore `.jks` encodé base64 |
-| `ANDROID_KEYSTORE_PASSWORD` | Mot de passe store |
-| `ANDROID_KEY_ALIAS` | `proxkey` |
-| `ANDROID_KEY_PASSWORD` | Mot de passe clé |
+**Les releases ne passent pas par GitHub Actions.** Le keystore Android et la clé minisign restent hors dépôt et hors secrets GitHub.
 
-Ne jamais committer le keystore ni les `.pass`.
+1. Build / tests locaux (`dotnet test -c Release` depuis `windows\`, APK via `android/` si besoin).
+2. `dotnet publish` de l’exe (self-contained win-x64) vers un dossier de préparation.
+3. Signature **minisign** locale de l’exe / APK / `version.json` (outil `windows/tools/SignRelease`).
+4. APK release signée avec le keystore local (hors CI).
+5. Création ou mise à jour manuelle de la [GitHub Release](https://github.com/ekoenig10/proximite-pc/releases) (assets + notes), sans laisser un workflow Actions écraser une release déjà publiée.
 
-## Schéma `versionCode` (CI)
+Le workflow `.github/workflows/release.yml` est en `workflow_dispatch` uniquement : un job de garde **échoue toujours** avec un message clair, pour éviter toute publication / écrasement automatique. Ne créez **aucun** secret `ANDROID_KEYSTORE_*` ni `MINISIGN_SECRET_JSON` sur GitHub.
 
-Tag `vMAJOR.MINOR.PATCH` → `versionCode = MAJOR×10000 + MINOR×100 + PATCH`.
+## CI (intégration continue)
 
-Exemples : `v1.1.0` → `10100`, `v1.2.1` → `10201`. Le workflow injecte versionName/versionCode dans Gradle et Version dans le csproj avant build.
+`.github/workflows/ci.yml` : gitleaks, build+tests .NET (windows-latest), build+tests Android debug (ubuntu-latest, SDK de l’image + `platforms;android-34` / `build-tools;34.0.0` selon `compileSdk = 34`). Pas de signature, pas d’upload de release.
 
-Artifacts de release : APK, exe, `.sha256` des deux, `version.json` **compact** (une ligne).
+## Schéma `versionCode` (référence)
+
+Tag / version `MAJOR.MINOR.PATCH` → `versionCode = MAJOR×10000 + MINOR×100 + PATCH`.
+
+Exemples : `1.1.0` → `10100`, `1.6.1` → `10601`. L’APK peut rester figée (ex. 1.6.1) tandis que l’exe avance (notes dans `version.json`).
+
+Artifacts de release attendus : `ProximitePC.exe` (+ `.sha256` / `.minisig`), `ProximitePC.apk` (+ `.sha256` / `.minisig`), `version.json` (+ `.minisig`), éventuellement `ProximitePC-Deverrouillage.zip`. Noms alignés sur `UpdateChecker.Parse`.
 
 ## Règles de mise à jour (clients)
 
@@ -53,17 +58,6 @@ Artifacts de release : APK, exe, `.sha256` des deux, `version.json` **compact** 
 - APK : vérification du **même certificat** avant `PackageInstaller` ; notification ~12 h avec lien (install manuelle)
 - Taille max APK ~80 Mo ; exe ~120 Mo
 
-### Artifacts de release attendus (`release.yml`)
-
-`ProximitePC.exe`, `ProximitePC.exe.minisig`, `ProximitePC.exe.sha256`, `ProximitePC.apk` (+ `.minisig` / `.sha256`), `version.json` (+ `.minisig`). Noms alignés sur `UpdateChecker.Parse`.
-
-## Après création du dépôt
-
-1. Remplir `GITHUB_OWNER` (Android + Windows `UpdateConfig`) — ou la surcharge utilisateur
-2. Créer les 4 secrets Actions
-3. `git remote add origin …` puis push **seulement avec accord explicite**
-4. Tag `v1.2.4` (ou suivant) → workflow `release.yml`
-
 ## Simulation locale du calcul versionCode
 
 ```bash
@@ -72,4 +66,4 @@ $ver='1.2.4'; $a=$ver.Split('.'); [int]$a[0]*10000+[int]$a[1]*100+[int]$a[2]
 # → 10204
 ```
 
-Valider la syntaxe YAML : ouvrir `.github/workflows/release.yml` dans un linter, ou `actionlint` si disponible.
+Valider la syntaxe YAML : `python -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml')); yaml.safe_load(open('.github/workflows/release.yml'))"`.

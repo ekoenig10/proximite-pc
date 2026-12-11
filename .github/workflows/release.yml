@@ -1,273 +1,53 @@
 name: Release
 
+# Les releases (APK signée, exe, signatures minisign) sont publiées en local.
+# Aucun secret de signature n'est stocké sur GitHub — ce workflow ne doit
+# jamais s'exécuter sur un tag, ni écraser une release GitHub manuelle.
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
 
-# Défaut minimal : seul le job `release` relève contents: write.
 permissions:
   contents: read
 
-# versionCode dérivé du tag : vMAJOR.MINOR.PATCH -> MAJOR*10000 + MINOR*100 + PATCH
-# Exemple : v1.1.0 -> 10100, v1.3.0 -> 10300. Documenté aussi dans docs/publication.md.
-
 jobs:
-  apk:
+  garde:
+    name: Garde publication locale
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Setup Java
-        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Decode keystore
-        working-directory: android
-        run: |
-          set -euo pipefail
-          mkdir -p keystore
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > keystore/proxkey-release.jks
-          printf '%s' "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" > keystore/keystore.pass
-          chmod 600 keystore/*
-      - name: Inject version from tag
-        working-directory: android
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          VER="${TAG#v}"
-          IFS=. read -r MA MI PA <<EOF
-          ${VER}
-          EOF
-          MA=${MA:-0}; MI=${MI:-0}; PA=${PA:-0}
-          CODE=$((10#$MA * 10000 + 10#$MI * 100 + 10#$PA))
-          echo "versionName=$VER versionCode=$CODE"
-          sed -i -E "s/versionCode = [0-9]+/versionCode = ${CODE}/" app/build.gradle.kts
-          sed -i -E "s/versionName = \"[^\"]+\"/versionName = \"${VER}\"/" app/build.gradle.kts
-          grep -E 'versionCode|versionName' app/build.gradle.kts
-      - name: Verify tag matches APK version
-        working-directory: android
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          VER="${TAG#v}"
-          NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-          test "$NAME" = "$VER"
-          echo "APK versionName=$NAME matches tag"
-      - name: Build release APK
-        working-directory: android
+      - name: Refuser la publication Actions
         env:
-          PXK_KEYSTORE: ${{ github.workspace }}/android/keystore/proxkey-release.jks
-          PXK_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
-          mkdir -p sortie
-          cp app/build/outputs/apk/release/app-release.apk sortie/ProximitePC.apk
-          sha256sum sortie/ProximitePC.apk | awk '{print $1}' | tee sortie/ProximitePC.apk.sha256
-      - name: Setup .NET (sign)
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: "8.0.x"
-      - name: Sign APK (minisign)
-        working-directory: android
-        env:
           MINISIGN_SECRET_JSON: ${{ secrets.MINISIGN_SECRET_JSON }}
         run: |
           set -euo pipefail
-          VER="${GITHUB_REF_NAME#v}"
-          dotnet run --project ../windows/tools/SignRelease/SignRelease.csproj -c Release -- \
-            sortie/ProximitePC.apk ProximitePC.apk "$VER"
-      - name: Wipe keystore
-        if: always()
-        working-directory: android
-        run: |
-          set -euo pipefail
-          rm -rf keystore
-          shred -u app/build/outputs/apk/release/*.apk 2>/dev/null || true
-          find . -name '*.jks' -delete 2>/dev/null || true
-          find . -name 'keystore.pass' -delete 2>/dev/null || true
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: apk
-          path: |
-            android/sortie/ProximitePC.apk
-            android/sortie/ProximitePC.apk.sha256
-            android/sortie/ProximitePC.apk.minisig
-
-  windows:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Setup .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: "8.0.x"
-      - name: Inject version from tag
-        working-directory: windows
-        shell: pwsh
-        run: |
-          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          $csproj = Get-ChildItem -Recurse -Filter ProximitePC.csproj | Select-Object -First 1
-          (Get-Content $csproj.FullName) `
-            -replace '<Version>[^<]+</Version>', "<Version>$ver</Version>" `
-            -replace '<AssemblyVersion>[^<]+</AssemblyVersion>', "<AssemblyVersion>$ver.0</AssemblyVersion>" `
-            -replace '<FileVersion>[^<]+</FileVersion>', "<FileVersion>$ver.0</FileVersion>" `
-            -replace '<InformationalVersion>[^<]+</InformationalVersion>', "<InformationalVersion>$ver</InformationalVersion>" |
-            Set-Content $csproj.FullName
-          Select-String -Path $csproj.FullName -Pattern 'Version>'
-      - name: Verify tag matches exe version
-        working-directory: windows
-        shell: pwsh
-        run: |
-          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          $csproj = Get-ChildItem -Recurse -Filter ProximitePC.csproj | Select-Object -First 1
-          $text = Get-Content $csproj.FullName -Raw
-          if ($text -notmatch "<Version>$([regex]::Escape($ver))</Version>") {
-            throw "Version csproj ne correspond pas au tag $ver"
-          }
-          Write-Host "exe Version=$ver matches tag"
-      - name: Test + publish
-        working-directory: windows
-        shell: pwsh
-        run: |
-          if (Test-Path .\publier.ps1) {
-            .\publier.ps1
-          } else {
-            dotnet test .\ProximitePC.Tests\ProximitePC.Tests.csproj -c Release
-            dotnet publish .\ProximitePC\ProximitePC.csproj -c Release -r win-x64 --self-contained true `
-              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o .\publish
-          }
-          $exe = ".\publish\ProximitePC.exe"
-          if (-not (Test-Path $exe)) { throw "exe manquant" }
-          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Path ".\publish\ProximitePC.exe.sha256" -Value $hash -NoNewline
-          Write-Host "exe sha256=$hash"
-      - name: Sign exe (minisign)
-        working-directory: windows
-        shell: pwsh
-        env:
-          MINISIGN_SECRET_JSON: ${{ secrets.MINISIGN_SECRET_JSON }}
-        run: |
-          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          dotnet run --project .\tools\SignRelease\SignRelease.csproj -c Release -- `
-            .\publish\ProximitePC.exe ProximitePC.exe $ver
-      - name: Upload exe artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: exe
-          path: |
-            windows/publish/ProximitePC.exe
-            windows/publish/ProximitePC.exe.sha256
-            windows/publish/ProximitePC.exe.minisig
-      - name: Optional deverrouillage zip (si présent dans le dépôt)
-        working-directory: windows
-        shell: pwsh
-        run: |
-          $src = ".\release-extra\ProximitePC-Deverrouillage.zip"
-          if (-not (Test-Path $src)) {
-            Write-Host "Pas de paquet Déverrouillage dans windows/release-extra — skip (joindre manuellement à la release si besoin)."
-            exit 0
-          }
-          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
-          New-Item -ItemType Directory -Force -Path .\publish-deverrouillage | Out-Null
-          Copy-Item $src .\publish-deverrouillage\ProximitePC-Deverrouillage.zip
-          $hash = (Get-FileHash $src -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content .\publish-deverrouillage\ProximitePC-Deverrouillage.zip.sha256 $hash -NoNewline
-          if ($env:MINISIGN_SECRET_JSON) {
-            dotnet run --project .\tools\SignRelease\SignRelease.csproj -c Release -- `
-              .\publish-deverrouillage\ProximitePC-Deverrouillage.zip ProximitePC-Deverrouillage.zip $ver
-          } else {
-            Write-Host "MINISIGN_SECRET_JSON absent — .minisig non produit ici."
-          }
-        env:
-          MINISIGN_SECRET_JSON: ${{ secrets.MINISIGN_SECRET_JSON }}
-      - name: Upload deverrouillage artifact
-        if: hashFiles('windows/publish-deverrouillage/ProximitePC-Deverrouillage.zip') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: deverrouillage
-          path: windows/publish-deverrouillage/*
-
-  release:
-    needs: [apk, windows]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
-      - name: version.json compact + rename
-        run: |
-          set -euo pipefail
-          SHA_APK=$(tr -d '[:space:]' < apk/ProximitePC.apk.sha256)
-          SHA_EXE=$(tr -d '[:space:]' < exe/ProximitePC.exe.sha256)
-          mv apk/ProximitePC.apk ProximitePC.apk
-          mv apk/ProximitePC.apk.sha256 ProximitePC.apk.sha256
-          mv apk/ProximitePC.apk.minisig ProximitePC.apk.minisig
-          mv exe/ProximitePC.exe ProximitePC.exe
-          mv exe/ProximitePC.exe.sha256 ProximitePC.exe.sha256
-          mv exe/ProximitePC.exe.minisig ProximitePC.exe.minisig
-          if [ -d deverrouillage ]; then
-            mv deverrouillage/ProximitePC-Deverrouillage.zip ProximitePC-Deverrouillage.zip 2>/dev/null || true
-            mv deverrouillage/ProximitePC-Deverrouillage.zip.sha256 ProximitePC-Deverrouillage.zip.sha256 2>/dev/null || true
-            mv deverrouillage/ProximitePC-Deverrouillage.zip.minisig ProximitePC-Deverrouillage.zip.minisig 2>/dev/null || true
+          echo "::error::Publication GitHub Actions désactivée."
+          echo ""
+          echo "Les releases ProximitePC sont publiées en local (keystore Android et"
+          echo "clé minisign hors GitHub). Voir docs/publication.md."
+          echo ""
+          missing=0
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "- Secret ANDROID_KEYSTORE_BASE64 : absent (attendu)."
+            missing=1
+          else
+            echo "- Secret ANDROID_KEYSTORE_BASE64 : présent — ne pas l'utiliser ici."
           fi
-          TAG="${GITHUB_REF_NAME}"
-          VER="${TAG#v}"
-          IFS=. read -r MA MI PA <<EOF
-          ${VER}
-          EOF
-          MA=${MA:-0}; MI=${MI:-0}; PA=${PA:-0}
-          CODE=$((10#$MA * 10000 + 10#$MI * 100 + 10#$PA))
-          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/ProximitePC.apk"
-          printf '{"versionCode":%s,"versionName":"%s","apkUrl":"%s","sha256":"%s","exeSha256":"%s","minisigUrl":"%s.minisig","notes":"Release %s"}\n' \
-            "$CODE" "$VER" "$APK_URL" "$SHA_APK" "$SHA_EXE" "$APK_URL" "$TAG" > version.json
-          test "$(wc -l < version.json)" -eq 1
-          test ${#SHA_APK} -eq 64
-          test ${#SHA_EXE} -eq 64
-          head -c 240 version.json; echo
-      - name: Checkout (sign version.json)
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          path: src
-      - name: Setup .NET (sign version.json)
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: "8.0.x"
-      - name: Sign version.json
-        env:
-          MINISIGN_SECRET_JSON: ${{ secrets.MINISIGN_SECRET_JSON }}
-        run: |
-          set -euo pipefail
-          VER="${GITHUB_REF_NAME#v}"
-          dotnet run --project src/windows/tools/SignRelease/SignRelease.csproj -c Release -- \
-            version.json version.json "$VER"
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631 # v2.2.2
-        with:
-          fail_on_unmatched_files: false
-          files: |
-            ProximitePC.apk
-            ProximitePC.apk.sha256
-            ProximitePC.apk.minisig
-            ProximitePC.exe
-            ProximitePC.exe.sha256
-            ProximitePC.exe.minisig
-            ProximitePC-Deverrouillage.zip
-            ProximitePC-Deverrouillage.zip.sha256
-            ProximitePC-Deverrouillage.zip.minisig
-            version.json
-            version.json.minisig
+          if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]; then
+            echo "- Secret ANDROID_KEYSTORE_PASSWORD : absent (attendu)."
+            missing=1
+          else
+            echo "- Secret ANDROID_KEYSTORE_PASSWORD : présent — ne pas l'utiliser ici."
+          fi
+          if [ -z "${MINISIGN_SECRET_JSON:-}" ]; then
+            echo "- Secret MINISIGN_SECRET_JSON : absent (attendu)."
+            missing=1
+          else
+            echo "- Secret MINISIGN_SECRET_JSON : présent — ne pas l'utiliser ici."
+          fi
+          if [ "$missing" -eq 1 ]; then
+            echo ""
+            echo "Aucun secret de signature n'est configuré (volontaire). Ne créez pas"
+            echo "ces secrets sur GitHub : la signature reste locale."
+          fi
+          exit 1

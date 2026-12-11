@@ -24,6 +24,7 @@ Les hashes exacts de chaque version sont dans les notes de release et les fichie
 - **Seul canal de distribution** : les [GitHub Releases](https://github.com/ekoenig10/proximite-pc/releases) du dépôt `ekoenig10/proximite-pc`.
 - Aucune autre source (miroir, Drive, site tiers) n’est autorisée. Un exécutable ou APK trouvé ailleurs doit être considéré comme non fiable.
 - Vérifier la signature **minisign** (commentaire de confiance = nom du fichier + version) et, en complément, le SHA-256. Voir [`docs/signature-mises-a-jour.md`](docs/signature-mises-a-jour.md).
+- **Publication** : locale uniquement (keystore / minisign hors GitHub) — voir [`docs/publication.md`](docs/publication.md). Le workflow Actions `release.yml` ne publie plus sur tag.
 
 ## Installation
 
