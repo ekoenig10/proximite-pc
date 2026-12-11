@@ -14,6 +14,14 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Modes élevés module (UAC) : pas d'UI, pas de mutex.
+        if (Services.Deverrouillage.ModuleElevatedCli.IsElevatedCommand(e.Args))
+        {
+            int code = Services.Deverrouillage.ModuleElevatedCli.Run(e.Args);
+            Shutdown(code);
+            return;
+        }
+
         // Une exception non geree est journalisee (jamais de cle : seules les traces de pile le sont).
         DispatcherUnhandledException += (_, args) =>
         {
