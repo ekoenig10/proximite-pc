@@ -1,0 +1,10 @@
+LIBRARY ProximiteDeverrouillageProvider
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    PxSetHarnessMode
+    PxSetHarnessPipeKey
+    PxSetHarnessUnsealBlob
+    PxSetHarnessPendingUnlock
+    PxUnsealBlob
+    PxUnpackKerb

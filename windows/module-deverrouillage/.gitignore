@@ -1,0 +1,9 @@
+out/
+paquet/
+**/bin/
+**/obj/
+*.dll
+*.exe
+*.pdb
+*.obj
+*.sha256
