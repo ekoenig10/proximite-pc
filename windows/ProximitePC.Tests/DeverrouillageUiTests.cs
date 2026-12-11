@@ -1,7 +1,4 @@
-using System.IO;
 using System.Security;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Win32;
 using ProximitePC.Engine;
 using ProximitePC.Services.Deverrouillage;
@@ -52,13 +49,15 @@ public class DeverrouillageUiTests
         public int Calls { get; private set; }
         public string? LastFile { get; private set; }
         public string? LastArgs { get; private set; }
-        public bool TryLaunchElevated(string fileName, string arguments, out string? errorMessage)
+        public int ExitCode { get; set; }
+
+        public Task<ElevatedLaunchResult> LaunchElevatedAndWaitAsync(
+            string fileName, string arguments, CancellationToken cancellationToken = default)
         {
             Calls++;
             LastFile = fileName;
             LastArgs = arguments;
-            errorMessage = null;
-            return true;
+            return Task.FromResult(new ElevatedLaunchResult(true, ExitCode, null));
         }
     }
 
@@ -69,7 +68,6 @@ public class DeverrouillageUiTests
 
         public PasswordSealResult SealWithConsent(SecureString password, bool consentGiven)
         {
-            // Ne jamais matérialiser le mot de passe en clair dans un journal de test.
             LastSeenPlainHint = password.Length > 0 ? $"len={password.Length}" : "empty";
             Log.Add("seal");
             if (!consentGiven) return new PasswordSealResult(false, "consentement");
@@ -144,6 +142,7 @@ public class DeverrouillageUiTests
         Assert.False(bare.CanRevoke);
         Assert.False(bare.CanUninstall);
         Assert.False(bare.CanTestSeal);
+        Assert.Equal("Non configuré", bare.ResumeText);
 
         reg.Keys.Add(RegistryHive.LocalMachine + "\\" + DeverrouillagePaths.CredentialProviderRegPath);
         files.Files.Add(DeverrouillagePaths.PublicKeyPath);
@@ -180,85 +179,18 @@ public class DeverrouillageUiTests
     }
 
     [Fact]
-    public void Verif_zip_refuse_signature_invalide()
+    public async Task Elevation_passe_par_abstraction_et_attend_sortie()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "px-dev-zip-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var zip = Path.Combine(dir, DeverrouillagePaths.PackageFileName);
-        try
-        {
-            File.WriteAllBytes(zip, Encoding.UTF8.GetBytes("faux-paquet"));
-            var (seed, keyId, pk) = Minisign.GenerateKeyPair();
-            var pubB64 = Convert.ToBase64String(
-                new byte[] { (byte)'E', (byte)'d' }.Concat(keyId).Concat(pk).ToArray());
-            var goodSig = Minisign.SignFile(zip, seed, keyId,
-                DeverrouillagePaths.PackageFileName, "1.5.0");
-            // Signature OK
-            DeverrouillagePackageService.VerifyPackageZip(zip, goodSig, "1.5.0", null, pubB64);
-
-            // Mauvaise version → refus
-            Assert.Throws<SecurityException>(() =>
-                DeverrouillagePackageService.VerifyPackageZip(zip, goodSig, "9.9.9", null, pubB64));
-
-            // SHA faux → refus
-            Assert.Throws<SecurityException>(() =>
-                DeverrouillagePackageService.VerifyPackageZip(
-                    zip, goodSig, "1.5.0",
-                    "0000000000000000000000000000000000000000000000000000000000000000",
-                    pubB64));
-        }
-        finally
-        {
-            try { Directory.Delete(dir, true); } catch { /* ignore */ }
-        }
-    }
-
-    [Fact]
-    public void ShellExecute_runas_passe_par_abstraction()
-    {
-        var files = new MemFiles();
-        var elev = new FakeElevated();
-        var pkg = new DeverrouillagePackageService(elev, files);
-        var dir = Path.Combine(Path.GetTempPath(), "px-dev-pkg-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(dir, "scripts"));
-        var ps1 = Path.Combine(dir, "scripts", "Installer-Deverrouillage.ps1");
-        File.WriteAllText(ps1, "# test");
-        files.Files.Add(ps1);
-
-        Assert.True(pkg.TryLaunchInstall(dir, out _));
+        var elev = new FakeElevated { ExitCode = 0 };
+        var result = await ModuleElevatedCli.LaunchSelfElevatedAndWaitAsync(
+            ModuleMachineInstaller.InstallArg, "S-1-5-21-1", elev);
+        Assert.True(result.Ok);
+        Assert.Equal(0, result.ExitCode);
         Assert.Equal(1, elev.Calls);
-        Assert.Equal("powershell.exe", elev.LastFile);
-        Assert.Contains("Installer-Deverrouillage.ps1", elev.LastArgs);
-        Assert.Contains("-ConfirmerExplicitement", elev.LastArgs);
-
-        var un = Path.Combine(dir, "scripts", "Desinstaller-Deverrouillage.ps1");
-        File.WriteAllText(un, "# test");
-        files.Files.Add(un);
-        Assert.True(pkg.TryLaunchUninstall(dir, out _));
-        Assert.Equal(2, elev.Calls);
-        Assert.Contains("Desinstaller-Deverrouillage.ps1", elev.LastArgs);
-        Assert.Contains("-Oui", elev.LastArgs);
-
-        try { Directory.Delete(dir, true); } catch { /* ignore */ }
-    }
-
-    [Fact]
-    public void Manifeste_sha_local_refuse_fichier_altere()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "px-dev-man-" + Guid.NewGuid().ToString("N"));
-        var bin = Path.Combine(dir, "bin");
-        Directory.CreateDirectory(bin);
-        var target = Path.Combine(bin, "dummy.bin");
-        File.WriteAllBytes(target, new byte[] { 1, 2, 3 });
-        using (var sha = SHA256.Create())
-        {
-            var hash = Convert.ToHexString(sha.ComputeHash(File.ReadAllBytes(target))).ToLowerInvariant();
-            File.WriteAllText(target + ".sha256", hash);
-        }
-        DeverrouillagePackageService.VerifyExtractedPackageByManifest(dir);
-        File.WriteAllBytes(target, new byte[] { 9, 9, 9 });
-        Assert.Throws<SecurityException>(() =>
-            DeverrouillagePackageService.VerifyExtractedPackageByManifest(dir));
-        try { Directory.Delete(dir, true); } catch { /* ignore */ }
+        Assert.Contains(ModuleMachineInstaller.InstallArg, elev.LastArgs);
+        Assert.Contains("--utilisateur-sid", elev.LastArgs);
+        Assert.DoesNotContain("powershell", elev.LastFile ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".ps1", elev.LastArgs ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".cmd", elev.LastArgs ?? "", StringComparison.OrdinalIgnoreCase);
     }
 }

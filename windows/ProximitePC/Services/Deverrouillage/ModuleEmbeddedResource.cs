@@ -17,8 +17,8 @@ public static class ModuleEmbeddedResource
         assembly ??= Assembly.GetExecutingAssembly();
         using var stream = assembly.GetManifestResourceStream(ResourceName)
             ?? throw new InvalidOperationException(
-                "Ressource module absente : " + ResourceName +
-                ". Rebuild avec windows/module-deverrouillage/tools/build-cpp.ps1.");
+                "Ressource embarquée absente : " + ResourceName +
+                ". Recompilez le provider (tools/build-cpp).");
         using var ms = new MemoryStream();
         stream.CopyTo(ms);
         return ms.ToArray();

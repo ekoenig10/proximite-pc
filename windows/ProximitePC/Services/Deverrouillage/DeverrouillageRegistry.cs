@@ -37,7 +37,7 @@ public static class DeverrouillageRegistry
     public const string SubKey = @"SOFTWARE\ProximitePC\Deverrouillage";
 
     public const string AccessDeniedUserMessage =
-        "registre machine non mis à jour : accès refusé — réinstaller le module";
+        "réglages Windows non mis à jour : accès refusé — réessayez via le bouton d'activation";
 
     public static RegistryWriteResult TryWriteIdentity(
         IRegistryProbe registry,

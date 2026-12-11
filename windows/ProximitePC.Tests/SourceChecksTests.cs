@@ -152,4 +152,38 @@ public class SourceChecksTests
             }
         }
     }
+
+    [Fact]
+    public void Aucun_lancement_shell_script_hors_build()
+    {
+        // Garde : zéro powershell / cmd / .ps1 / .cmd / reg.exe / icacls / sc.exe dans l'appli.
+        var patterns = new (string Label, Regex Rx)[]
+        {
+            ("powershell", new Regex(@"powershell(\.exe)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            ("cmd.exe", new Regex(@"cmd\.exe", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            (".ps1", new Regex(@"\.ps1\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            (".cmd", new Regex(@"\.cmd\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            ("reg.exe", new Regex(@"reg\.exe", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            ("icacls", new Regex(@"\bicacls\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+            ("sc.exe", new Regex(@"\bsc\.exe\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+        };
+        var root = Path.Combine(RepoRoot, "windows", "ProximitePC");
+        var offenders = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+        {
+            if (path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
+                path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") ||
+                path.Contains($"{Path.DirectorySeparatorChar}Generated{Path.DirectorySeparatorChar}"))
+                continue;
+            var text = File.ReadAllText(path);
+            foreach (var (label, rx) in patterns)
+            {
+                if (rx.IsMatch(text))
+                    offenders.Add($"{Path.GetRelativePath(RepoRoot, path)} :: {label}");
+            }
+        }
+
+        Assert.True(offenders.Count == 0,
+            "Scripts / outils shell interdits dans ProximitePC :\n" + string.Join("\n", offenders));
+    }
 }
