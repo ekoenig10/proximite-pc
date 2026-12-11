@@ -14,9 +14,10 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // Modes élevés module (UAC) : pas d'UI, pas de mutex.
+        // Modes élevés : aucune fenêtre (pas de MainWindow, splash, dialogue), pas de mutex.
         if (Services.Deverrouillage.ModuleElevatedCli.IsElevatedCommand(e.Args))
         {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
             int code = Services.Deverrouillage.ModuleElevatedCli.Run(e.Args);
             Shutdown(code);
             return;
@@ -56,12 +57,17 @@ public partial class App : Application
         {
             // 2ᵉ instance : demander à la 1ʳᵉ de réafficher, puis quitter silencieusement.
             _ = SingleInstanceSignal.TryRequestShow();
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Shutdown();
             return;
         }
 
         _showSignal = new SingleInstanceSignal();
         base.OnStartup(e);
+
+        var main = new MainWindow();
+        MainWindow = main;
+        main.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)

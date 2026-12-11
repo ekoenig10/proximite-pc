@@ -57,7 +57,8 @@ public static class SettingsPanelDecision
         if (string.IsNullOrWhiteSpace(actionMessage)) return false;
         if (actionMessage.Contains(DeverrouillageRegistry.AccessDeniedUserMessage, StringComparison.OrdinalIgnoreCase))
             return true;
-        return actionMessage.Contains("réinstaller le module", StringComparison.OrdinalIgnoreCase);
+        return actionMessage.Contains("réinstaller", StringComparison.OrdinalIgnoreCase)
+            || actionMessage.Contains("mise à jour de sécurité", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool TogglePreference(bool currentlyReplie) => !currentlyReplie;

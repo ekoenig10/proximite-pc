@@ -30,10 +30,17 @@ public interface IRegistryProbe
         bool createIfMissing);
 }
 
+/// <summary>Résultat d'un lancement élevé (runas) — jamais de processus réel en tests.</summary>
+public sealed record ElevatedLaunchResult(bool Ok, int? ExitCode, string? ErrorMessage);
+
 /// <summary>ShellExecute verb runas — jamais appelé réellement dans les tests.</summary>
 public interface IElevatedProcessLauncher
 {
-    bool TryLaunchElevated(string fileName, string arguments, out string? errorMessage);
+    /// <summary>Lance et attend la fin du processus élevé (UAC). Annulation = ne tue pas le processus élevé.</summary>
+    Task<ElevatedLaunchResult> LaunchElevatedAndWaitAsync(
+        string fileName,
+        string arguments,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Scellement mot de passe (faux en tests : aucun secret réel).</summary>
@@ -158,7 +165,10 @@ public sealed class RealRegistryProbe : IRegistryProbe
 
 public sealed class ShellExecuteElevatedLauncher : IElevatedProcessLauncher
 {
-    public bool TryLaunchElevated(string fileName, string arguments, out string? errorMessage)
+    public async Task<ElevatedLaunchResult> LaunchElevatedAndWaitAsync(
+        string fileName,
+        string arguments,
+        CancellationToken cancellationToken = default)
     {
         try
         {
@@ -169,21 +179,26 @@ public sealed class ShellExecuteElevatedLauncher : IElevatedProcessLauncher
                 UseShellExecute = true,
                 Verb = "runas",
             };
-            System.Diagnostics.Process.Start(psi);
-            errorMessage = null;
-            return true;
+            using var p = System.Diagnostics.Process.Start(psi);
+            if (p is null)
+                return new ElevatedLaunchResult(false, null, "Lancement élevé échoué.");
+            await p.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            return new ElevatedLaunchResult(true, p.ExitCode, null);
+        }
+        catch (OperationCanceledException)
+        {
+            return new ElevatedLaunchResult(false, null, "Préparation annulée.");
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
-            errorMessage = ex.NativeErrorCode == 1223
-                ? "Élévation annulée (UAC)."
-                : "Élévation refusée : " + ex.Message;
-            return false;
+            var msg = ex.NativeErrorCode == 1223
+                ? "Autorisation Windows annulée."
+                : "Autorisation Windows refusée : " + ex.Message;
+            return new ElevatedLaunchResult(false, null, msg);
         }
         catch (Exception ex)
         {
-            errorMessage = "Lancement élevé échoué : " + ex.GetType().Name;
-            return false;
+            return new ElevatedLaunchResult(false, null, "Lancement élevé échoué : " + ex.GetType().Name);
         }
     }
 }

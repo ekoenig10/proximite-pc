@@ -1,8 +1,10 @@
+using System.IO;
 using System.Security.Principal;
+using ProximitePC.Engine;
 
 namespace ProximitePC.Services.Deverrouillage;
 
-/// <summary>Points d'entrée CLI élevés (--installer-module / --desinstaller-module).</summary>
+/// <summary>Points d'entrée CLI élevés (--installer-module / --desinstaller-module) — silencieux.</summary>
 public static class ModuleElevatedCli
 {
     public static bool IsElevatedCommand(string[] args) =>
@@ -16,7 +18,7 @@ public static class ModuleElevatedCli
         {
             if (!IsAdministrator())
             {
-                Console.Error.WriteLine("ERREUR : élévation administrateur requise.");
+                Log("ERREUR : élévation administrateur requise.");
                 return 2;
             }
 
@@ -32,7 +34,7 @@ public static class ModuleElevatedCli
                 var bytes = ModuleEmbeddedResource.LoadAndVerify();
                 var installer = new ModuleMachineInstaller(new RealModuleMachineIo());
                 var dest = installer.ExecuteInstall(bytes, sid);
-                Console.WriteLine("OK install-machine dest=" + dest);
+                Log("OK install-machine dest=" + dest);
                 return 0;
             }
 
@@ -40,29 +42,53 @@ public static class ModuleElevatedCli
             {
                 var installer = new ModuleMachineInstaller(new RealModuleMachineIo());
                 installer.ExecuteUninstall();
-                Console.WriteLine("OK uninstall-machine");
+                Log("OK uninstall-machine");
                 return 0;
             }
 
-            Console.Error.WriteLine("Commande module inconnue.");
+            Log("Commande module inconnue.");
             return 1;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("ERREUR " + ex.GetType().Name + ": " + ex.Message);
+            Log("ERREUR " + ex.GetType().Name + ": " + ex.Message);
             return 1;
         }
     }
 
-    public static bool TryLaunchSelfElevated(string argument, string? userSid, out string? errorMessage)
+    /// <summary>Lance l'exe courant en runas et attend le code de sortie (injectable pour tests).</summary>
+    public static Task<ElevatedLaunchResult> LaunchSelfElevatedAndWaitAsync(
+        string argument,
+        string? userSid,
+        IElevatedProcessLauncher? launcher = null,
+        CancellationToken cancellationToken = default)
     {
         var exe = Environment.ProcessPath
             ?? throw new InvalidOperationException("Chemin exe introuvable.");
         var args = argument;
         if (!string.IsNullOrWhiteSpace(userSid))
             args += " --utilisateur-sid " + userSid;
-        var launcher = new ShellExecuteElevatedLauncher();
-        return launcher.TryLaunchElevated(exe, args, out errorMessage);
+        launcher ??= new ShellExecuteElevatedLauncher();
+        return launcher.LaunchElevatedAndWaitAsync(exe, args, cancellationToken);
+    }
+
+    private static void Log(string line)
+    {
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "ProximitePC", "Deverrouillage");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "events.log");
+            var stamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+            File.AppendAllText(path, stamp + " elevated-cli " + line + Environment.NewLine);
+        }
+        catch
+        {
+            try { new Journal().Write("elevated-cli " + line); }
+            catch { /* dernier recours silencieux */ }
+        }
     }
 
     private static bool IsAdministrator()

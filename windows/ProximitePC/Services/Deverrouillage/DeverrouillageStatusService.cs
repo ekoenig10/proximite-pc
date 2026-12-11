@@ -105,12 +105,12 @@ public sealed class DeverrouillageStatusService
         if (!module)
         {
             kind = DeverrouillageStatusKind.ModuleNonInstalle;
-            resume = "Module non installé";
+            resume = "Non configuré";
         }
         else if (updateAvailable)
         {
             kind = DeverrouillageStatusKind.ModuleMiseAJourDisponible;
-            resume = "Mise à jour du module disponible";
+            resume = "Une mise à jour de sécurité est nécessaire";
         }
         else if (!configuredReady)
         {
@@ -129,11 +129,11 @@ public sealed class DeverrouillageStatusService
         }
 
         var missing = new List<string>();
-        if (!module) missing.Add("module non installé");
-        if (updateAvailable) missing.Add("module à mettre à jour");
+        if (!module) missing.Add("configuration absente");
+        if (updateAvailable) missing.Add("mise à jour de sécurité nécessaire");
         if (!sealedPwd) missing.Add("mot de passe non enregistré");
-        if (!pipe) missing.Add("clé de communication absente");
-        if (module && sealedPwd && pipe && !regReady) missing.Add("registre machine à mettre à jour");
+        if (!pipe) missing.Add("éléments de sécurité absents");
+        if (module && sealedPwd && pipe && !regReady) missing.Add("réglages machine à mettre à jour");
         if (!option) missing.Add("option « Déverrouillage automatique » décochée");
         if (!phoneProcheAuthRecent) missing.Add("téléphone non PROCHE (authentifié récent)");
 

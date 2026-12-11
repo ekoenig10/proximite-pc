@@ -36,6 +36,7 @@ public partial class MainWindow : Window
 
     private ProximitySettings _settings;
     private volatile PxkVerifier _verifier;
+    private bool _deverrouillagePreparing;
 
     private double _graphSpan = 60;
     private SampleFeed? _calFeed;
@@ -861,7 +862,7 @@ public partial class MainWindow : Window
         {
             DeverrouillageCheck.IsChecked = false;
             DeverrouillageActionMessage.Text =
-                "Impossible d'activer : installez le module et enregistrez votre mot de passe.";
+                "Impossible d'activer : terminez d'abord la configuration (bouton ci-dessous).";
             return;
         }
 
@@ -898,7 +899,12 @@ public partial class MainWindow : Window
             installedDllPathOverride: dllPath,
             diagnosticOverride: ModuleStatusProbe.TryReadLastUsefulEventLine());
 
-        DeverrouillageResumeText.Text = ui.ResumeText;
+        var flow = DeverrouillageActivationFlow.FromStatus(
+            ui.StatusKind, preparing: _deverrouillagePreparing,
+            actionMessage: string.IsNullOrWhiteSpace(DeverrouillageActionMessage.Text)
+                ? null : DeverrouillageActionMessage.Text);
+
+        DeverrouillageResumeText.Text = flow.ResumeText;
         DeverrouillageStatusDot.Fill = ui.StatusKind switch
         {
             DeverrouillageStatusKind.ActifEtPret => UiBrushes.Green,
@@ -907,7 +913,10 @@ public partial class MainWindow : Window
             DeverrouillageStatusKind.ModuleNonInstalle => UiBrushes.Gray,
             _ => UiBrushes.Gray,
         };
-        DeverrouillageModuleStateText.Text = "Module : " + ui.ModuleBinaryLabel;
+        DeverrouillageSecurityBanner.Visibility = flow.ShowSecurityBanner
+            ? Visibility.Visible : Visibility.Collapsed;
+        DeverrouillageModuleStateText.Text = ui.ModuleBinary == ModuleBinaryState.AJour
+            ? "Configuration à jour" : "";
         DeverrouillageCompteText.Text = string.IsNullOrWhiteSpace(ui.CompteAffiche)
             ? ""
             : "Compte : " + ui.CompteAffiche;
@@ -915,34 +924,29 @@ public partial class MainWindow : Window
             ? ""
             : ui.DiagnosticLine;
         DeverrouillageDetailText.Text =
-            $"Module : {(ui.ModuleInstalled ? "oui" : "non")}" +
+            $"Configuré : {(ui.ModuleInstalled ? "oui" : "non")}" +
             $" · Mot de passe : {(ui.SealedPasswordPresent ? "oui" : "non")}" +
-            $" · Clés : {(ui.PipeKeyPresent && ui.PublicKeyPresent ? "oui" : "non")}";
+            $" · Prêt : {(ui.ConfiguredReady ? "oui" : "non")}";
         DeverrouillageProximiteText.Text = ui.RssiText is null
             ? $"Proximité : {ui.ProximityLabel}"
             : $"Proximité : {ui.ProximityLabel} ({ui.RssiText})";
         DeverrouillageStatusText.Text = _deverrouillage.Status;
 
-        bool showInstall = ui.StatusKind is DeverrouillageStatusKind.ModuleNonInstalle
-            or DeverrouillageStatusKind.ModuleMiseAJourDisponible;
-        bool showSeal = ui.StatusKind == DeverrouillageStatusKind.MotDePasseAEnregistrer;
-        bool showAdvanced = ui.ConfiguredReady || ui.ModuleInstalled;
-        DeverrouillageInstallPanel.Visibility = showInstall ? Visibility.Visible : Visibility.Collapsed;
-        DeverrouillageSealPanel.Visibility = showSeal ? Visibility.Visible : Visibility.Collapsed;
-        DeverrouillageAdvancedExpander.Visibility = showAdvanced ? Visibility.Visible : Visibility.Collapsed;
-        if (ui.StatusKind == DeverrouillageStatusKind.ModuleMiseAJourDisponible)
-            DeverrouillageAdvancedExpander.IsExpanded = true;
+        DeverrouillageInstallPanel.Visibility = flow.ShowPrimaryButton ? Visibility.Visible : Visibility.Collapsed;
+        DeverrouillageSealPanel.Visibility = flow.ShowPasswordPanel ? Visibility.Visible : Visibility.Collapsed;
+        DeverrouillageAdvancedExpander.Visibility = flow.ShowAdvanced ? Visibility.Visible : Visibility.Collapsed;
 
-        DeverrouillageInstallButton.Content = ui.CanUpdateModule
-            ? "Mettre à jour le module"
-            : "Installer le module";
-        DeverrouillageSealButton.IsEnabled = ui.CanSealPassword;
-        DeverrouillageSealButtonAdvanced.IsEnabled = ui.CanSealPassword;
-        DeverrouillageTestSealButton.IsEnabled = ui.CanTestSeal;
-        DeverrouillageRevokeButton.IsEnabled = ui.CanRevoke;
-        DeverrouillageUninstallButton.IsEnabled = ui.CanUninstall;
-        DeverrouillageInstallButton.IsEnabled = ui.CanInstall;
-        DeverrouillageCheck.IsEnabled = ui.CanEnableOption || ui.OptionEnabled;
+        DeverrouillageInstallButton.Content = flow.PrimaryButtonText;
+        DeverrouillageSealButton.IsEnabled = ui.CanSealPassword && !flow.Preparing;
+        DeverrouillageSealButtonAdvanced.IsEnabled = ui.CanSealPassword && !flow.Preparing;
+        DeverrouillageTestSealButton.IsEnabled = ui.CanTestSeal && !flow.Preparing;
+        DeverrouillageRevokeButton.IsEnabled = ui.CanRevoke && !flow.Preparing;
+        DeverrouillageUninstallButton.IsEnabled = ui.CanUninstall && !flow.Preparing;
+        DeverrouillageInstallButton.IsEnabled = flow.ShowPrimaryButton && !flow.Preparing;
+        DeverrouillageCheck.IsEnabled = (ui.CanEnableOption || ui.OptionEnabled) && !flow.Preparing;
+        if (flow.Step == DeverrouillageActivationStep.Ready &&
+            string.IsNullOrWhiteSpace(DeverrouillageActionMessage.Text))
+            DeverrouillageActionMessage.Text = DeverrouillageActivationFlow.ReadyMessage;
 
         SyncSettingsPanelForAction(ui.StatusKind);
     }
@@ -1001,55 +1005,85 @@ public partial class MainWindow : Window
             (_settings.PanneauReglagesReplie ? "préférence replié" : "préférence déplié"));
     }
 
-    private void DeverrouillageInstall_Click(object sender, RoutedEventArgs e)
+    private async void DeverrouillageInstall_Click(object sender, RoutedEventArgs e)
     {
-        DeverrouillageInstallButton.IsEnabled = false;
+        _deverrouillagePreparing = true;
+        DeverrouillageActionMessage.Text = DeverrouillageActivationFlow.PreparingText;
+        RefreshDeverrouillageUi();
         try
         {
-            DeverrouillageActionMessage.Text = "Demande d'autorisation Windows (UAC)…";
             var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
-            if (!ModuleElevatedCli.TryLaunchSelfElevated(ModuleMachineInstaller.InstallArg, sid, out var err))
+            var result = await ModuleElevatedCli.LaunchSelfElevatedAndWaitAsync(
+                ModuleMachineInstaller.InstallArg, sid).ConfigureAwait(true);
+            if (!result.Ok)
             {
-                var msg = err ?? "Élévation refusée.";
+                var msg = result.ErrorMessage ?? "Autorisation Windows refusée.";
                 DeverrouillageActionMessage.Text = msg;
                 StyledDialog.ShowWarning(this, "Déverrouillage Windows",
                     msg.Contains("annul", StringComparison.OrdinalIgnoreCase)
-                        ? "Installation annulée : l'autorisation administrateur est nécessaire."
+                        ? "Configuration annulée : une autorisation Windows est nécessaire."
                         : msg);
                 return;
             }
-            DeverrouillageActionMessage.Text =
-                "Autorisation demandée. Après validation, le module est installé : enregistrez ensuite le mot de passe ici.";
-            _journal.Info(LogCategory.Ui, "déverrouillage : install module intégré (runas)");
+
+            if (result.ExitCode != 0)
+            {
+                DeverrouillageActionMessage.Text =
+                    "La préparation a échoué (code " + result.ExitCode + "). Réessayez.";
+                return;
+            }
+
+            _journal.Info(LogCategory.Ui, "déverrouillage : préparation terminée (runas OK)");
+            DeverrouillageActionMessage.Text = "";
+            RefreshDeverrouillageUi();
+            // Enchaîne la saisie mot de passe si encore nécessaire (sinon déjà prêt).
+            if (DeverrouillageSealPanel.Visibility == Visibility.Visible)
+                DeverrouillagePasswordBox.Focus();
+            else
+                DeverrouillageActionMessage.Text = DeverrouillageActivationFlow.ReadyMessage;
         }
         catch (Exception ex)
         {
-            DeverrouillageActionMessage.Text = "Installation : " + ex.GetType().Name + " — " + ex.Message;
-            _journal.Info(LogCategory.Ui, "déverrouillage install échoué : " + ex.GetType().Name);
+            DeverrouillageActionMessage.Text = "Préparation : " + ex.GetType().Name + " — " + ex.Message;
+            _journal.Info(LogCategory.Ui, "déverrouillage préparation échouée : " + ex.GetType().Name);
         }
         finally
         {
-            DeverrouillageInstallButton.IsEnabled = true;
+            _deverrouillagePreparing = false;
             RefreshDeverrouillageUi();
         }
     }
 
-    private void DeverrouillageUninstall_Click(object sender, RoutedEventArgs e)
+    private async void DeverrouillageUninstall_Click(object sender, RoutedEventArgs e)
     {
-        var confirm = StyledDialog.ShowQuestion(this, "Désinstaller le module",
-            "Retirer le module de déverrouillage Windows ?\n\nEn cas de besoin : Win+L puis votre mot de passe habituel.");
+        var confirm = StyledDialog.ShowQuestion(this, "Désactiver et retirer",
+            "Retirer le déverrouillage automatique de ce PC ?\n\nEn cas de besoin : Win+L puis votre mot de passe habituel.");
         if (confirm != StyledDialogResult.Oui) return;
 
-        if (!ModuleElevatedCli.TryLaunchSelfElevated(ModuleMachineInstaller.UninstallArg, null, out var err))
-        {
-            var msg = err ?? "Échec désinstallation.";
-            DeverrouillageActionMessage.Text = msg;
-            StyledDialog.ShowWarning(this, "Déverrouillage Windows", msg);
-            return;
-        }
-        DeverrouillageActionMessage.Text = "Autorisation demandée pour désinstaller le module.";
-        _journal.Info(LogCategory.Ui, "déverrouillage : désinstall module intégré (runas)");
+        _deverrouillagePreparing = true;
+        DeverrouillageActionMessage.Text = DeverrouillageActivationFlow.PreparingText;
         RefreshDeverrouillageUi();
+        try
+        {
+            var result = await ModuleElevatedCli.LaunchSelfElevatedAndWaitAsync(
+                ModuleMachineInstaller.UninstallArg, null).ConfigureAwait(true);
+            if (!result.Ok)
+            {
+                var msg = result.ErrorMessage ?? "Échec.";
+                DeverrouillageActionMessage.Text = msg;
+                StyledDialog.ShowWarning(this, "Déverrouillage Windows", msg);
+                return;
+            }
+            DeverrouillageActionMessage.Text = result.ExitCode == 0
+                ? "Configuration retirée."
+                : "Échec du retrait (code " + result.ExitCode + ").";
+            _journal.Info(LogCategory.Ui, "déverrouillage : retrait (runas) code=" + result.ExitCode);
+        }
+        finally
+        {
+            _deverrouillagePreparing = false;
+            RefreshDeverrouillageUi();
+        }
     }
 
     private void DeverrouillageSeal_Click(object sender, RoutedEventArgs e) =>
@@ -1068,8 +1102,16 @@ public partial class MainWindow : Window
             if (result.Ok)
             {
                 _journal.Info(LogCategory.Ui, "déverrouillage : mot de passe scellé (OK, aucun secret journalisé)");
-                // Nouvelle clé de pipe écrite : recharger le serveur pour rester synchro avec le module.
+                // Nouvelle clé de pipe écrite : recharger le serveur pour rester synchro.
                 _deverrouillage.ReloadPipeKeyAfterMaterialChange();
+                if (!_settings.DeverrouillageAutomatiqueExperimental)
+                {
+                    _settings.DeverrouillageAutomatiqueExperimental = true;
+                    DeverrouillageCheck.IsChecked = true;
+                    try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+                    _deverrouillage.ApplySettings(_settings);
+                }
+                DeverrouillageActionMessage.Text = DeverrouillageActivationFlow.ReadyMessage;
             }
             else if (!string.IsNullOrEmpty(result.Message))
                 _journal.Info(LogCategory.Ui, "déverrouillage : enregistrement — " + result.Message);
@@ -1093,7 +1135,7 @@ public partial class MainWindow : Window
         var r = _passwordSealer.RevokeUserArtifacts();
         DeverrouillageActionMessage.Text = r.Message;
         if (r.NeedsAdminForRemainder)
-            DeverrouillageActionMessage.Text += " Utilisez « Désinstaller » si besoin.";
+            DeverrouillageActionMessage.Text += " Utilisez « Désactiver et retirer » si besoin.";
         if (_settings.DeverrouillageAutomatiqueExperimental)
         {
             _settings.DeverrouillageAutomatiqueExperimental = false;

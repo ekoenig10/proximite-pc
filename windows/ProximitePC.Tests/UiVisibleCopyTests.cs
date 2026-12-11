@@ -11,6 +11,7 @@ public class UiVisibleCopyTests
     private static readonly string[] Interdits =
     {
         "HKCU", "pipe", "sceller", "scellé", "scelle", "expérimental", "experimental", "p75",
+        "UAC", "TPM", "credential", "module",
     };
 
     [Fact]

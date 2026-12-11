@@ -330,47 +330,55 @@
                                    Text="Détection en cours…"/>
                         <ToggleButton Grid.Column="2" x:Name="DeverrouillageCheck" Style="{StaticResource SwitchToggle}"
                                       Content="Activer" Click="Deverrouillage_Click"
-                                      ToolTip="Off par défaut. Actif seulement si module et mot de passe sont prêts."
+                                      ToolTip="Off par défaut. Actif seulement quand la configuration est prête."
                                       VerticalAlignment="Center" Margin="12,0,0,0"/>
                     </Grid>
 
+                    <TextBlock x:Name="DeverrouillageSecurityBanner" Style="{StaticResource Dim}" TextWrapping="Wrap"
+                               Margin="0,0,0,8" Visibility="Collapsed" FontWeight="SemiBold"
+                               Foreground="{DynamicResource AmberBrush}"
+                               Text="Une mise à jour de sécurité est nécessaire"/>
                     <TextBlock x:Name="DeverrouillageModuleStateText" Style="{StaticResource Dim}" TextWrapping="Wrap"
-                               Margin="0,0,0,6" Text="Module : …"/>
+                               Margin="0,0,0,6" Text=""/>
                     <TextBlock x:Name="DeverrouillageCompteText" Style="{StaticResource Dim}" TextWrapping="Wrap"
                                Margin="0,0,0,6" Text=""/>
                     <TextBlock x:Name="DeverrouillageDiagText" Style="{StaticResource Dim}" TextWrapping="Wrap"
                                Margin="0,0,0,8" Text=""/>
 
-                    <!-- Module manquant / mise à jour -->
+                    <!-- Bouton principal 1 clic -->
                     <StackPanel x:Name="DeverrouillageInstallPanel" Visibility="Collapsed">
-                        <TextBlock TextWrapping="Wrap" Style="{StaticResource Dim}" Margin="0,0,0,8"
-                                   Text="Installe ou met à jour le module Windows (autorisation administrateur Windows)."/>
-                        <Button x:Name="DeverrouillageInstallButton" Content="Installer le module"
+                        <Button x:Name="DeverrouillageInstallButton"
+                                Content="Activer le déverrouillage automatique"
+                                Style="{StaticResource PrimaryButton}"
                                 HorizontalAlignment="Left" Click="DeverrouillageInstall_Click"
-                                ToolTip="Extrait le module intégré à l'appli et l'installe (UAC)."/>
+                                ToolTip="Demande une autorisation Windows, puis enregistrement du mot de passe."/>
                     </StackPanel>
 
                     <!-- Mot de passe à enregistrer -->
                     <StackPanel x:Name="DeverrouillageSealPanel" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource Dim}" Margin="0,0,0,6" TextWrapping="Wrap"
+                                   Text="Votre mot de passe Windows, gardé chiffré sur ce PC"/>
                         <CheckBox x:Name="DeverrouillageConsentCheck" Margin="0,0,0,6">
-                            <TextBlock Text="Enregistrer mon mot de passe Windows pour le déverrouillage automatique"
+                            <TextBlock x:Name="DeverrouillageConsentLabel"
+                                       Text="J'autorise Proximité PC à enregistrer mon mot de passe Windows pour le déverrouillage automatique"
                                        TextWrapping="Wrap"/>
                         </CheckBox>
                         <PasswordBox x:Name="DeverrouillagePasswordBox" Margin="0,0,0,8" MinHeight="28"
                                      ToolTip="Mot de passe de votre session (jamais journalisé)."/>
                         <Button x:Name="DeverrouillageSealButton" Content="Enregistrer"
+                                Style="{StaticResource PrimaryButton}"
                                 HorizontalAlignment="Left" Click="DeverrouillageSeal_Click"/>
                     </StackPanel>
 
-                    <!-- Configuré : paramètres avancés repliés -->
-                    <Expander x:Name="DeverrouillageAdvancedExpander" Header="Paramètres avancés"
+                    <!-- Options avancées -->
+                    <Expander x:Name="DeverrouillageAdvancedExpander" Header="Options avancées"
                               IsExpanded="False" Margin="0,4,0,0" Visibility="Collapsed"
                               Foreground="{DynamicResource TextBrush}">
                         <StackPanel Margin="0,10,0,0">
                             <TextBlock x:Name="DeverrouillageDetailText" Style="{StaticResource Dim}" TextWrapping="Wrap"
                                        Margin="0,0,0,8" Text=""/>
                             <CheckBox x:Name="DeverrouillageConsentCheckAdvanced" Margin="0,0,0,6">
-                                <TextBlock Text="Enregistrer mon mot de passe Windows pour le déverrouillage automatique"
+                                <TextBlock Text="J'autorise Proximité PC à enregistrer mon mot de passe Windows pour le déverrouillage automatique"
                                            TextWrapping="Wrap"/>
                             </CheckBox>
                             <PasswordBox x:Name="DeverrouillagePasswordBoxAdvanced" Margin="0,0,0,8" MinHeight="28"
@@ -383,9 +391,9 @@
                                         ToolTip="Vérifie la présence des fichiers — ne lit jamais le mot de passe."/>
                                 <Button x:Name="DeverrouillageRevokeButton" Content="Effacer le mot de passe enregistré"
                                         Click="DeverrouillageRevoke_Click" Margin="0,0,8,6"/>
-                                <Button x:Name="DeverrouillageUninstallButton" Content="Désinstaller le module"
+                                <Button x:Name="DeverrouillageUninstallButton" Content="Désactiver et retirer"
                                         Click="DeverrouillageUninstall_Click" Margin="0,0,8,6"
-                                        ToolTip="Retire le module (UAC). Procédure d'urgence : Win+L puis mot de passe habituel."/>
+                                        ToolTip="Retire la configuration (autorisation Windows). Urgence : Win+L puis mot de passe habituel."/>
                             </WrapPanel>
                         </StackPanel>
                     </Expander>
