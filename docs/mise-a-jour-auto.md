@@ -10,15 +10,16 @@
 3. Vérifications : hôtes GitHub HTTPS, taille bornée, **minisign** (clé publique
    embarquée) puis SHA-256. Échec → fichier supprimé, notif d’erreur, pas de swap ;
    anti-boucle : au plus une tentative / version / 6 h.
-4. **Simulation** : renomme l’exe courant en `ProximitePC.exe.old`, place le nouveau,
-   le lance avec `--apres-maj <pidAncien>`. L’ancien attend un fichier accusé
+4. **Application** (simulation **ou** mode réel depuis 1.6.2) : renomme l’exe
+   courant en `ProximitePC.exe.old`, place le nouveau, le lance avec
+   `--apres-maj <pidAncien>`. L’ancien attend un fichier accusé
    `demarre-<pid>.ok` (30 s). Accusé OK → l’ancien se ferme (libère le mutex ;
    `.old` conservé, une génération). Pas d’accusé → tue **uniquement** le nouveau
    pid, restaure `.old`, marque la version en échec (anti-boucle 6 h **sur cette
    version uniquement** — une version supérieure reste tentable).
-5. **Mode réel** : après téléchargement/vérif., notifie « mise à jour X prête,
-   cliquer pour redémarrer » ; n’applique le swap que sur action utilisateur
-   (bouton ou confirmation). Le mode réel n’est **jamais** persisté.
+5. **Mode réel** : désormais **persisté** (`ModeReel`) ; le nouveau processus
+   repart en mode réel avec le garde-fou « PROCHE stable » → pas de verrouillage
+   immédiat. `ApplyPendingIfAny` reste pour une maj déjà téléchargée (pending).
 
 ## Mutex et ordre d’accusé (1.6.0)
 

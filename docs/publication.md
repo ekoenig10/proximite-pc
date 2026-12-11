@@ -49,7 +49,7 @@ Artifacts de release : APK, exe, `.sha256` des deux, `version.json` **compact** 
 - Redirections limitées (≤ 5), chaque saut contrôlé (même règles)
 - Vérification **minisign** obligatoire (exe, APK, `version.json`) + SHA-256 complémentaire
 - Pas de rétrogradation (version / `versionCode` strictement supérieur)
-- **Exe 1.4.0+** : auto-maj optionnelle (`AutoUpdate`, défaut on) — swap `.old` + accusé `--apres-maj` (30 s) sinon rollback ; en **mode réel** : pas de redémarrage auto (notif « prête ») ; dossier exe non inscriptible → désactivé
+- **Exe 1.4.0+** : auto-maj optionnelle (`AutoUpdate`, défaut on) — swap `.old` + accusé `--apres-maj` (30 s) sinon rollback ; depuis **1.6.2** application auto aussi en mode réel (persisté) ; dossier exe non inscriptible → désactivé
 - APK : vérification du **même certificat** avant `PackageInstaller` ; notification ~12 h avec lien (install manuelle)
 - Taille max APK ~80 Mo ; exe ~120 Mo
 

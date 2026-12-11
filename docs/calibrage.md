@@ -55,7 +55,7 @@ L’ancien assistant (collé / assis / 1 m / 2 m) a proposé **LOIN −71** (ent
 
 ## Garde-fous actions
 
-- Mode réel **jamais persisté** (simulation au démarrage).
+- Mode réel **persisté** (`ModeReel` dans `reglages.json`, défaut true depuis 1.6.2) ; garde-fou `_seenClose` inchangé au démarrage.
 - Pas de verrouillage si scanner en erreur, ou PROCHE pas encore stable 5 s (`_seenClose`).
 - Silence (PERDU) après PROCHE stable → verrouillage autorisé (plus de blocage « doute non authentifié » / « silence non concluant »).
 - Signal LOIN avec état non-PERDU et non authentifié → toujours bloqué (doute).

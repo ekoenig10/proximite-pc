@@ -3,6 +3,6 @@
     "versionName":  "1.6.1",
     "apkUrl":  "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
     "sha256":  "498452c04646b8fdd4fa0cbf5fe10f64ff8531a3bf631c9aefb133c4ab7eae06",
-    "exeSha256":  "22ec134b81dc247d11d205c5f6ffb968db3841a89d305dab081769497e03f6e0",
-    "notes":  "1.6.1 — correctif company ID version (0xFFFE) : SparseArray Android n'écrase plus le PXK1 en scan response."
+    "exeSha256":  "5751d23d082b45cd61a3e3df5fdfc130b2a14e762b972af610e82af25d3de6f7",
+    "notes":  "1.6.2 exe — tray + ModeReel persisté (défaut vrai). APK inchangée 1.6.1."
 }

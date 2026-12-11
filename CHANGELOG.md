@@ -3,6 +3,19 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.6.2] - 2026-12-11
+
+### Ajouté
+
+- **Exe** : icône zone de notification (tray) — croix / réduction → continue en arrière-plan ; Quitter / fin de session Windows / auto-maj → arrêt propre ; balloon une fois par session.
+- **Exe** : 2ᵉ instance signale la 1ʳᵉ (réaffiche la fenêtre) puis quitte silencieusement ; `--tray` / `--minimise` ; nouvelles inscriptions démarrage auto avec `--tray`.
+- **Exe** : `ModeReel` dans `reglages.json` (défaut **true**, rétro-compatible) — mode réel par défaut et persisté ; bascule UI/tray sauvegardée immédiatement.
+
+### Modifié
+
+- Auto-maj : application automatique aussi en mode réel (persisté + garde-fou « PROCHE stable » au redémarrage).
+- APK reste **1.6.1** ; module Déverrouillage reste **1.5.0**.
+
 ## [1.6.1] - 2026-12-10
 
 ### Corrigé

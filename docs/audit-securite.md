@@ -12,7 +12,7 @@
 | Annonce BLE anonyme | manufacturer 0xFFFF 19 o | HMAC + fenêtre compteur + anti-rejeu |
 | QR / saisie appairage | `PXK1:` ou 64 hex | longueur 32 o, stockage Keystore/DPAPI |
 | Réseau (MAJ) | `version.json` + APK/exe | HTTPS, hôtes GitHub seuls, redirections ≤ 5, SHA-256, no rétrograd, cert APK |
-| Utilisateur local PC | mode réel, seuils | mode réel jamais persisté ; garde-fous verrouillage |
+| Utilisateur local PC | mode réel, seuils | ModeReel persisté (défaut true) ; garde-fous verrouillage (`_seenClose`) |
 | Boot Android | `BOOT_COMPLETED` | `enabled` + clé présente |
 
 ## Failles / constats par gravité
