@@ -91,6 +91,28 @@ public static class DeverrouillageRegistry
         return false;
     }
 
+    public static bool TryReadIdentity(
+        IRegistryProbe registry,
+        out string? domaine,
+        out string? utilisateur)
+    {
+        domaine = null;
+        utilisateur = null;
+        if (registry.KeyExists(RegistryHive.LocalMachine, SubKey))
+        {
+            registry.TryGetString(RegistryHive.LocalMachine, SubKey, "Domaine", out domaine);
+            registry.TryGetString(RegistryHive.LocalMachine, SubKey, "Utilisateur", out utilisateur);
+            return !string.IsNullOrWhiteSpace(utilisateur);
+        }
+        if (registry.KeyExists(RegistryHive.CurrentUser, SubKey))
+        {
+            registry.TryGetString(RegistryHive.CurrentUser, SubKey, "Domaine", out domaine);
+            registry.TryGetString(RegistryHive.CurrentUser, SubKey, "Utilisateur", out utilisateur);
+            return !string.IsNullOrWhiteSpace(utilisateur);
+        }
+        return false;
+    }
+
     private static IReadOnlyList<RegistryValueWrite> BuildValues(
         int actif, int besoinResaisie, string? domain, string? user)
     {

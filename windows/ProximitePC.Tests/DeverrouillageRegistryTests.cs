@@ -30,6 +30,12 @@ public class DeverrouillageRegistryTests
             return true;
         }
 
+        public bool TryGetString(RegistryHive hive, string subKey, string name, out string? value)
+        {
+            value = null;
+            return false;
+        }
+
         public RegistryWriteResult TryWriteValues(
             RegistryHive hive,
             string subKey,

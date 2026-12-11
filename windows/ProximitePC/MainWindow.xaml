@@ -316,7 +316,7 @@
 
                     <Border Style="{StaticResource SectionDivider}"/>
 
-                    <TextBlock Text="Déverrouillage automatique" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Text="Déverrouillage Windows" Style="{StaticResource SectionTitle}"/>
                     <Grid Margin="0,4,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -329,18 +329,25 @@
                                    VerticalAlignment="Center" FontWeight="SemiBold"
                                    Text="Détection en cours…"/>
                         <ToggleButton Grid.Column="2" x:Name="DeverrouillageCheck" Style="{StaticResource SwitchToggle}"
-                                      Content="Déverrouillage automatique" Click="Deverrouillage_Click"
+                                      Content="Activer" Click="Deverrouillage_Click"
                                       ToolTip="Off par défaut. Actif seulement si module et mot de passe sont prêts."
                                       VerticalAlignment="Center" Margin="12,0,0,0"/>
                     </Grid>
 
-                    <!-- Module manquant -->
+                    <TextBlock x:Name="DeverrouillageModuleStateText" Style="{StaticResource Dim}" TextWrapping="Wrap"
+                               Margin="0,0,0,6" Text="Module : …"/>
+                    <TextBlock x:Name="DeverrouillageCompteText" Style="{StaticResource Dim}" TextWrapping="Wrap"
+                               Margin="0,0,0,6" Text=""/>
+                    <TextBlock x:Name="DeverrouillageDiagText" Style="{StaticResource Dim}" TextWrapping="Wrap"
+                               Margin="0,0,0,8" Text=""/>
+
+                    <!-- Module manquant / mise à jour -->
                     <StackPanel x:Name="DeverrouillageInstallPanel" Visibility="Collapsed">
                         <TextBlock TextWrapping="Wrap" Style="{StaticResource Dim}" Margin="0,0,0,8"
-                                   Text="Installe le module Windows (demande l'autorisation administrateur)."/>
+                                   Text="Installe ou met à jour le module Windows (autorisation administrateur Windows)."/>
                         <Button x:Name="DeverrouillageInstallButton" Content="Installer le module"
                                 HorizontalAlignment="Left" Click="DeverrouillageInstall_Click"
-                                ToolTip="Télécharge le paquet signé (ou utilise un paquet local vérifié), puis demande l'UAC admin."/>
+                                ToolTip="Extrait le module intégré à l'appli et l'installe (UAC)."/>
                     </StackPanel>
 
                     <!-- Mot de passe à enregistrer -->
@@ -378,7 +385,7 @@
                                         Click="DeverrouillageRevoke_Click" Margin="0,0,8,6"/>
                                 <Button x:Name="DeverrouillageUninstallButton" Content="Désinstaller le module"
                                         Click="DeverrouillageUninstall_Click" Margin="0,0,8,6"
-                                        ToolTip="Lance le script de désinstallation (UAC admin)."/>
+                                        ToolTip="Retire le module (UAC). Procédure d'urgence : Win+L puis mot de passe habituel."/>
                             </WrapPanel>
                         </StackPanel>
                     </Expander>

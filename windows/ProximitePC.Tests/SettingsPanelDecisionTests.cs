@@ -45,6 +45,7 @@ public class SettingsPanelDecisionTests : IDisposable
     [Theory]
     [InlineData(DeverrouillageStatusKind.MotDePasseAEnregistrer)]
     [InlineData(DeverrouillageStatusKind.ModuleNonInstalle)]
+    [InlineData(DeverrouillageStatusKind.ModuleMiseAJourDisponible)]
     public void Action_requise_deplie_sans_ecraser_preference(DeverrouillageStatusKind kind)
     {
         Assert.True(SettingsPanelDecision.IsActionRequise(kind));

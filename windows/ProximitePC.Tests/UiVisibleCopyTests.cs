@@ -139,6 +139,12 @@ public class UiVisibleCopyTests
             if (!Dwords.TryGetValue(hive + "\\" + subKey, out var map)) return false;
             return map.TryGetValue(name, out value);
         }
+        public bool TryGetString(Microsoft.Win32.RegistryHive hive, string subKey, string name, out string? value)
+        {
+            value = null;
+            return false;
+        }
+
         public RegistryWriteResult TryWriteValues(
             Microsoft.Win32.RegistryHive hive, string subKey,
             IReadOnlyList<RegistryValueWrite> values, bool createIfMissing) =>

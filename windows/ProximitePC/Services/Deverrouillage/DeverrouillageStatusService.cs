@@ -10,6 +10,7 @@ public enum DeverrouillageStatusKind
     MotDePasseAEnregistrer,
     Desactive,
     ActifEtPret,
+    ModuleMiseAJourDisponible,
 }
 
 public sealed record DeverrouillageUiState(
@@ -35,7 +36,12 @@ public sealed record DeverrouillageUiState(
     bool CanRevoke,
     bool CanUninstall,
     bool CanTestSeal,
-    string ResumeText);
+    string ResumeText,
+    ModuleBinaryState ModuleBinary,
+    string ModuleBinaryLabel,
+    string? DiagnosticLine,
+    string? CompteAffiche,
+    bool CanUpdateModule);
 
 /// <summary>Calcule l'état affiché (comme le provider : HKLM prioritaire, sinon HKCU).</summary>
 public sealed class DeverrouillageStatusService
@@ -55,7 +61,11 @@ public sealed class DeverrouillageStatusService
         ProximitySettings settings,
         string proximityLabel,
         double? rssiFiltered,
-        bool phoneProcheAuthRecent)
+        bool phoneProcheAuthRecent,
+        ModuleBinaryState? moduleBinaryOverride = null,
+        string? installedDllPathOverride = null,
+        string? diagnosticOverride = null,
+        string? compteOverride = null)
     {
         bool clsid = _registry.KeyExists(RegistryHive.LocalMachine, DeverrouillagePaths.CredentialProviderRegPath);
         bool installDir = _files.DirectoryExists(DeverrouillagePaths.InstallDir);
@@ -68,6 +78,8 @@ public sealed class DeverrouillageStatusService
         int? effActif = null;
         int? effBesoin = null;
         bool regReady = false;
+        string? domaine = null;
+        string? utilisateur = null;
         if (DeverrouillageRegistry.TryReadEffectiveFlags(_registry, out var actif, out var besoin, out _))
         {
             effActif = actif;
@@ -80,7 +92,13 @@ public sealed class DeverrouillageStatusService
             regReady = sealedPwd && pipe;
         }
 
-        bool configuredReady = module && sealedPwd && pipe && regReady;
+        DeverrouillageRegistry.TryReadIdentity(_registry, out domaine, out utilisateur);
+
+        var dllPath = installedDllPathOverride;
+        var binary = moduleBinaryOverride ?? ModuleStatusProbe.Evaluate(module, dllPath);
+        bool updateAvailable = binary == ModuleBinaryState.MiseAJourDisponible;
+
+        bool configuredReady = module && sealedPwd && pipe && regReady && !updateAvailable;
 
         DeverrouillageStatusKind kind;
         string resume;
@@ -88,6 +106,11 @@ public sealed class DeverrouillageStatusService
         {
             kind = DeverrouillageStatusKind.ModuleNonInstalle;
             resume = "Module non installé";
+        }
+        else if (updateAvailable)
+        {
+            kind = DeverrouillageStatusKind.ModuleMiseAJourDisponible;
+            resume = "Mise à jour du module disponible";
         }
         else if (!configuredReady)
         {
@@ -107,6 +130,7 @@ public sealed class DeverrouillageStatusService
 
         var missing = new List<string>();
         if (!module) missing.Add("module non installé");
+        if (updateAvailable) missing.Add("module à mettre à jour");
         if (!sealedPwd) missing.Add("mot de passe non enregistré");
         if (!pipe) missing.Add("clé de communication absente");
         if (module && sealedPwd && pipe && !regReady) missing.Add("registre machine à mettre à jour");
@@ -115,13 +139,20 @@ public sealed class DeverrouillageStatusService
 
         bool ready = configuredReady && option && phoneProcheAuthRecent;
         bool canEnable = configuredReady;
-        bool canSeal = module && pub;
+        bool canSeal = module && pub && !updateAvailable;
         bool canTest = sealedPwd && pub;
         bool canRevoke = sealedPwd || pipe;
         bool canUninstall = module;
-        bool canInstall = true;
+        bool canInstall = !module || updateAvailable;
+        bool canUpdate = updateAvailable;
 
         string? rssiText = rssiFiltered is double r ? $"{r:0.0} dBm" : null;
+        string? compte = compteOverride;
+        if (compte is null)
+        {
+            if (!string.IsNullOrWhiteSpace(utilisateur))
+                compte = string.IsNullOrWhiteSpace(domaine) ? utilisateur : domaine + "\\" + utilisateur;
+        }
 
         return new DeverrouillageUiState(
             ClsidPresent: clsid,
@@ -146,6 +177,11 @@ public sealed class DeverrouillageStatusService
             CanRevoke: canRevoke,
             CanUninstall: canUninstall,
             CanTestSeal: canTest,
-            ResumeText: resume);
+            ResumeText: resume,
+            ModuleBinary: binary,
+            ModuleBinaryLabel: ModuleStatusProbe.LabelFr(binary),
+            DiagnosticLine: diagnosticOverride,
+            CompteAffiche: compte,
+            CanUpdateModule: canUpdate);
     }
 }

@@ -18,6 +18,7 @@ public interface IRegistryProbe
 {
     bool KeyExists(RegistryHive hive, string subKey);
     bool TryGetDword(RegistryHive hive, string subKey, string name, out int value);
+    bool TryGetString(RegistryHive hive, string subKey, string name, out string? value);
     /// <summary>
     /// Écriture. createIfMissing=false → ouverture SetValue|QueryValues uniquement (ACL Setup HKLM).
     /// createIfMissing=true → CreateSubKey (HKCU).
@@ -82,6 +83,24 @@ public sealed class RealRegistryProbe : IRegistryProbe
             var raw = k.GetValue(name);
             if (raw is int i) { value = i; return true; }
             if (raw is long l) { value = (int)l; return true; }
+            return false;
+        }
+        catch { return false; }
+    }
+
+    public bool TryGetString(RegistryHive hive, string subKey, string name, out string? value)
+    {
+        value = null;
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+            using var k = baseKey.OpenSubKey(subKey, writable: false);
+            if (k is null) return false;
+            if (k.GetValue(name) is string s)
+            {
+                value = s;
+                return true;
+            }
             return false;
         }
         catch { return false; }

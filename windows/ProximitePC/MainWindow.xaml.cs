@@ -22,7 +22,6 @@ public partial class MainWindow : Window
     private readonly ProximityRuntime _runtime;
     private readonly DeverrouillageHost _deverrouillage;
     private readonly DeverrouillageStatusService _deverrouillageStatus;
-    private readonly DeverrouillagePackageService _deverrouillagePackage;
     private readonly IPasswordConsentSealer _passwordSealer;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _deverrouillageRefreshTimer;
@@ -74,7 +73,6 @@ public partial class MainWindow : Window
         _deverrouillage = new DeverrouillageHost(_journal);
         var fs = new RealFileSystemProbe();
         _deverrouillageStatus = new DeverrouillageStatusService(fs, new RealRegistryProbe());
-        _deverrouillagePackage = new DeverrouillagePackageService(new ShellExecuteElevatedLauncher(), fs);
         _passwordSealer = new ConsentSealer();
         if (_runtimeForceRssiAfterInit is not null) _runtime.ForceRssi = _runtimeForceRssiAfterInit;
         if (_runtimeForcePerduAfterInit) _runtime.ForcePerdu = true;
@@ -888,18 +886,34 @@ public partial class MainWindow : Window
             _ => "RECHERCHE",
         };
         double? rssi = snapRuntime?.Haut ?? snapRuntime?.Dernier;
+        var dllPath = ModuleStatusProbe.TryReadInprocServer32PathFromHive();
+        var binary = ModuleStatusProbe.Evaluate(
+            moduleInstalled: dllPath is not null ||
+                Directory.Exists(DeverrouillagePaths.InstallDir),
+            installedDllPath: dllPath);
         var ui = _deverrouillageStatus.Evaluate(
             _settings, proxLabel, rssi,
-            _deverrouillage.HasRecentProcheAuth(DeverrouillageStatusService.ProcheAuthMaxAge));
+            _deverrouillage.HasRecentProcheAuth(DeverrouillageStatusService.ProcheAuthMaxAge),
+            moduleBinaryOverride: binary,
+            installedDllPathOverride: dllPath,
+            diagnosticOverride: ModuleStatusProbe.TryReadLastUsefulEventLine());
 
         DeverrouillageResumeText.Text = ui.ResumeText;
         DeverrouillageStatusDot.Fill = ui.StatusKind switch
         {
             DeverrouillageStatusKind.ActifEtPret => UiBrushes.Green,
             DeverrouillageStatusKind.MotDePasseAEnregistrer => UiBrushes.Amber,
+            DeverrouillageStatusKind.ModuleMiseAJourDisponible => UiBrushes.Amber,
             DeverrouillageStatusKind.ModuleNonInstalle => UiBrushes.Gray,
             _ => UiBrushes.Gray,
         };
+        DeverrouillageModuleStateText.Text = "Module : " + ui.ModuleBinaryLabel;
+        DeverrouillageCompteText.Text = string.IsNullOrWhiteSpace(ui.CompteAffiche)
+            ? ""
+            : "Compte : " + ui.CompteAffiche;
+        DeverrouillageDiagText.Text = string.IsNullOrWhiteSpace(ui.DiagnosticLine)
+            ? ""
+            : ui.DiagnosticLine;
         DeverrouillageDetailText.Text =
             $"Module : {(ui.ModuleInstalled ? "oui" : "non")}" +
             $" · Mot de passe : {(ui.SealedPasswordPresent ? "oui" : "non")}" +
@@ -909,13 +923,19 @@ public partial class MainWindow : Window
             : $"Proximité : {ui.ProximityLabel} ({ui.RssiText})";
         DeverrouillageStatusText.Text = _deverrouillage.Status;
 
-        bool showInstall = ui.StatusKind == DeverrouillageStatusKind.ModuleNonInstalle;
+        bool showInstall = ui.StatusKind is DeverrouillageStatusKind.ModuleNonInstalle
+            or DeverrouillageStatusKind.ModuleMiseAJourDisponible;
         bool showSeal = ui.StatusKind == DeverrouillageStatusKind.MotDePasseAEnregistrer;
-        bool showAdvanced = ui.ConfiguredReady;
+        bool showAdvanced = ui.ConfiguredReady || ui.ModuleInstalled;
         DeverrouillageInstallPanel.Visibility = showInstall ? Visibility.Visible : Visibility.Collapsed;
         DeverrouillageSealPanel.Visibility = showSeal ? Visibility.Visible : Visibility.Collapsed;
         DeverrouillageAdvancedExpander.Visibility = showAdvanced ? Visibility.Visible : Visibility.Collapsed;
+        if (ui.StatusKind == DeverrouillageStatusKind.ModuleMiseAJourDisponible)
+            DeverrouillageAdvancedExpander.IsExpanded = true;
 
+        DeverrouillageInstallButton.Content = ui.CanUpdateModule
+            ? "Mettre à jour le module"
+            : "Installer le module";
         DeverrouillageSealButton.IsEnabled = ui.CanSealPassword;
         DeverrouillageSealButtonAdvanced.IsEnabled = ui.CanSealPassword;
         DeverrouillageTestSealButton.IsEnabled = ui.CanTestSeal;
@@ -981,51 +1001,26 @@ public partial class MainWindow : Window
             (_settings.PanneauReglagesReplie ? "préférence replié" : "préférence déplié"));
     }
 
-    private async void DeverrouillageInstall_Click(object sender, RoutedEventArgs e)
+    private void DeverrouillageInstall_Click(object sender, RoutedEventArgs e)
     {
         DeverrouillageInstallButton.IsEnabled = false;
-        DeverrouillageActionMessage.Text = "Préparation du paquet…";
         try
         {
-            string packageDir;
-            var localCandidates = new[]
+            DeverrouillageActionMessage.Text = "Demande d'autorisation Windows (UAC)…";
+            var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+            if (!ModuleElevatedCli.TryLaunchSelfElevated(ModuleMachineInstaller.InstallArg, sid, out var err))
             {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ProximitePC", "deverrouillage-paquet", DeverrouillagePaths.PackageVersion),
-                @"C:\Users\e.koenig\Desktop\Outils\proximite-pc-deverrouillage\paquet",
-            };
-            string? usedLocal = null;
-            foreach (var c in localCandidates)
-            {
-                if (Directory.Exists(c) && DeverrouillagePackageService.TryUseLocalPackageDir(c, out _))
-                {
-                    usedLocal = c;
-                    break;
-                }
-            }
-
-            if (usedLocal is not null)
-            {
-                packageDir = usedLocal;
-                DeverrouillageActionMessage.Text = "Paquet local vérifié (SHA-256). Demande UAC…";
-            }
-            else
-            {
-                DeverrouillageActionMessage.Text = "Téléchargement + vérification minisign…";
-                await DeverrouillagePackageService.DownloadVerifyAndExtractAsync(
-                    _settings, DeverrouillagePaths.PackageVersion).ConfigureAwait(true);
-                packageDir = DeverrouillagePackageService.ExtractDir;
-                DeverrouillageActionMessage.Text = "Paquet téléchargé et vérifié. Demande UAC…";
-            }
-
-            if (!_deverrouillagePackage.TryLaunchInstall(packageDir, out var err))
-            {
-                DeverrouillageActionMessage.Text = err ?? "Échec du lancement installateur.";
+                var msg = err ?? "Élévation refusée.";
+                DeverrouillageActionMessage.Text = msg;
+                StyledDialog.ShowWarning(this, "Déverrouillage Windows",
+                    msg.Contains("annul", StringComparison.OrdinalIgnoreCase)
+                        ? "Installation annulée : l'autorisation administrateur est nécessaire."
+                        : msg);
                 return;
             }
             DeverrouillageActionMessage.Text =
-                "UAC ouverte : validez avec un compte administrateur, puis autorisez le mot de passe ici.";
-            _journal.Info(LogCategory.Ui, "déverrouillage : installateur lancé (runas)");
+                "Autorisation demandée. Après validation, le module est installé : enregistrez ensuite le mot de passe ici.";
+            _journal.Info(LogCategory.Ui, "déverrouillage : install module intégré (runas)");
         }
         catch (Exception ex)
         {
@@ -1041,25 +1036,20 @@ public partial class MainWindow : Window
 
     private void DeverrouillageUninstall_Click(object sender, RoutedEventArgs e)
     {
-        var candidates = new[]
+        var confirm = StyledDialog.ShowQuestion(this, "Désinstaller le module",
+            "Retirer le module de déverrouillage Windows ?\n\nEn cas de besoin : Win+L puis votre mot de passe habituel.");
+        if (confirm != StyledDialogResult.Oui) return;
+
+        if (!ModuleElevatedCli.TryLaunchSelfElevated(ModuleMachineInstaller.UninstallArg, null, out var err))
         {
-            DeverrouillagePackageService.ExtractDir,
-            @"C:\Users\e.koenig\Desktop\Outils\proximite-pc-deverrouillage\paquet",
-        };
-        string? dir = candidates.FirstOrDefault(Directory.Exists);
-        if (dir is null)
-        {
-            DeverrouillageActionMessage.Text =
-                "Paquet introuvable pour désinstaller. Réinstallez d'abord (téléchargement) ou lancez le script du dépôt module.";
+            var msg = err ?? "Échec désinstallation.";
+            DeverrouillageActionMessage.Text = msg;
+            StyledDialog.ShowWarning(this, "Déverrouillage Windows", msg);
             return;
         }
-        if (!_deverrouillagePackage.TryLaunchUninstall(dir, out var err))
-        {
-            DeverrouillageActionMessage.Text = err ?? "Échec désinstallation.";
-            return;
-        }
-        DeverrouillageActionMessage.Text = "UAC ouverte pour désinstaller le module.";
-        _journal.Info(LogCategory.Ui, "déverrouillage : désinstallateur lancé (runas)");
+        DeverrouillageActionMessage.Text = "Autorisation demandée pour désinstaller le module.";
+        _journal.Info(LogCategory.Ui, "déverrouillage : désinstall module intégré (runas)");
+        RefreshDeverrouillageUi();
     }
 
     private void DeverrouillageSeal_Click(object sender, RoutedEventArgs e) =>

@@ -35,6 +35,12 @@ public class DeverrouillageUiTests
             if (!Dwords.TryGetValue(hive + "\\" + subKey, out var map)) return false;
             return map.TryGetValue(name, out value);
         }
+        public bool TryGetString(RegistryHive hive, string subKey, string name, out string? value)
+        {
+            value = null;
+            return false;
+        }
+
         public RegistryWriteResult TryWriteValues(
             RegistryHive hive, string subKey,
             IReadOnlyList<RegistryValueWrite> values, bool createIfMissing) =>

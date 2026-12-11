@@ -51,7 +51,8 @@ public static class SettingsPanelDecision
     public static bool IsActionRequise(DeverrouillageStatusKind kind, string? actionMessage = null)
     {
         if (kind is DeverrouillageStatusKind.MotDePasseAEnregistrer
-                  or DeverrouillageStatusKind.ModuleNonInstalle)
+                  or DeverrouillageStatusKind.ModuleNonInstalle
+                  or DeverrouillageStatusKind.ModuleMiseAJourDisponible)
             return true;
         if (string.IsNullOrWhiteSpace(actionMessage)) return false;
         if (actionMessage.Contains(DeverrouillageRegistry.AccessDeniedUserMessage, StringComparison.OrdinalIgnoreCase))
