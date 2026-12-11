@@ -3,6 +3,6 @@
     "versionName":  "1.6.1",
     "apkUrl":  "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
     "sha256":  "498452c04646b8fdd4fa0cbf5fe10f64ff8531a3bf631c9aefb133c4ab7eae06",
-    "exeSha256":  "5751d23d082b45cd61a3e3df5fdfc130b2a14e762b972af610e82af25d3de6f7",
+    "exeSha256":  "7b3e52f203e14d23f21e9cb7e9e02f7bbd3d592415b861fa5c0b59d58bf51259",
     "notes":  "1.6.2 exe — tray + ModeReel persisté (défaut vrai). APK inchangée 1.6.1."
 }
