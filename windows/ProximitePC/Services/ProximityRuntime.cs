@@ -32,6 +32,9 @@ public sealed class ProximityRuntime
     private bool _demo;
     private double _demoStart;
     private double _lastDemoSample = double.NegativeInfinity;
+    private double _lastTickMono;
+    /// <summary>Trou de minuteur au-delà duquel on traite comme une reprise de veille.</summary>
+    public const double SleepGapThresholdSec = 10.0;
 
     private volatile bool _uiRefreshPending;
     private double? _forceRssi;
@@ -122,9 +125,34 @@ public sealed class ProximityRuntime
         return ProximityDisplayMapper.Map(s, ctx);
     }
 
+    /// <summary>Reprise après veille (PowerMode) ou trou de minuteur : ignore le silence de veille.</summary>
+    public void NotifyResumeAfterGap(double gapSec)
+    {
+        if (gapSec < SleepGapThresholdSec) return;
+        double now = MonoClock.Now;
+        _engine.IgnoreSleepSilence(now);
+        _lastTickMono = now;
+        _journal.Info(LogCategory.Sys, $"reprise après {gapSec:0.#} s : silence de veille ignoré");
+    }
+
+    /// <summary>Événement PowerModes.Resume : estime le trou via le dernier tick moteur.</summary>
+    public void NotifyPowerResume()
+    {
+        double now = MonoClock.Now;
+        double gap = _lastTickMono > 0 ? now - _lastTickMono : SleepGapThresholdSec + 1;
+        NotifyResumeAfterGap(Math.Max(gap, SleepGapThresholdSec + 0.1));
+    }
+
     public void Tick()
     {
         double now = MonoClock.Now;
+        if (_lastTickMono > 0)
+        {
+            double gap = now - _lastTickMono;
+            if (gap > SleepGapThresholdSec)
+                NotifyResumeAfterGap(gap);
+        }
+        _lastTickMono = now;
 
         if (_demo && !_forcePerdu && now - _lastDemoSample >= 0.25)
         {

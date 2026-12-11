@@ -376,6 +376,8 @@ public partial class MainWindow : Window
             _ => "power=" + e.Mode,
         };
         _journal.Info(LogCategory.Sys, "alimentation / Bluetooth host : " + msg);
+        if (e.Mode == PowerModes.Resume)
+            _runtime.NotifyPowerResume();
     }
 
     private void RealModeToggle_Click(object sender, RoutedEventArgs e)
@@ -972,7 +974,7 @@ public partial class MainWindow : Window
         {
             DeverrouillageCheck.IsChecked = false;
             DeverrouillageActionMessage.Text =
-                "Impossible d'activer : module + mot de passe scellé + clé pipe requis.";
+                "Impossible d'activer : installez le module et enregistrez votre mot de passe.";
             return;
         }
 
@@ -1002,25 +1004,36 @@ public partial class MainWindow : Window
             _deverrouillage.HasRecentProcheAuth(DeverrouillageStatusService.ProcheAuthMaxAge));
 
         DeverrouillageResumeText.Text = ui.ResumeText;
+        DeverrouillageStatusDot.Fill = ui.StatusKind switch
+        {
+            DeverrouillageStatusKind.ActifEtPret => UiBrushes.Green,
+            DeverrouillageStatusKind.MotDePasseAEnregistrer => UiBrushes.Amber,
+            DeverrouillageStatusKind.ModuleNonInstalle => UiBrushes.Gray,
+            _ => UiBrushes.Gray,
+        };
         DeverrouillageDetailText.Text =
-            $"Module : {(ui.ModuleInstalled ? "installé" : "absent")}" +
-            $" · Mot de passe scellé : {(ui.SealedPasswordPresent ? "oui" : "non")}" +
-            $" · Clé pipe : {(ui.PipeKeyPresent ? "oui" : "non")}" +
-            $" · Clé publique : {(ui.PublicKeyPresent ? "oui" : "non")}";
+            $"Module : {(ui.ModuleInstalled ? "oui" : "non")}" +
+            $" · Mot de passe : {(ui.SealedPasswordPresent ? "oui" : "non")}" +
+            $" · Clés : {(ui.PipeKeyPresent && ui.PublicKeyPresent ? "oui" : "non")}";
         DeverrouillageProximiteText.Text = ui.RssiText is null
             ? $"Proximité : {ui.ProximityLabel}"
             : $"Proximité : {ui.ProximityLabel} ({ui.RssiText})";
         DeverrouillageStatusText.Text = _deverrouillage.Status;
 
+        bool showInstall = ui.StatusKind == DeverrouillageStatusKind.ModuleNonInstalle;
+        bool showSeal = ui.StatusKind == DeverrouillageStatusKind.MotDePasseAEnregistrer;
+        bool showAdvanced = ui.ConfiguredReady;
+        DeverrouillageInstallPanel.Visibility = showInstall ? Visibility.Visible : Visibility.Collapsed;
+        DeverrouillageSealPanel.Visibility = showSeal ? Visibility.Visible : Visibility.Collapsed;
+        DeverrouillageAdvancedExpander.Visibility = showAdvanced ? Visibility.Visible : Visibility.Collapsed;
+
         DeverrouillageSealButton.IsEnabled = ui.CanSealPassword;
+        DeverrouillageSealButtonAdvanced.IsEnabled = ui.CanSealPassword;
         DeverrouillageTestSealButton.IsEnabled = ui.CanTestSeal;
         DeverrouillageRevokeButton.IsEnabled = ui.CanRevoke;
         DeverrouillageUninstallButton.IsEnabled = ui.CanUninstall;
+        DeverrouillageInstallButton.IsEnabled = ui.CanInstall;
         DeverrouillageCheck.IsEnabled = ui.CanEnableOption || ui.OptionEnabled;
-        if (!ui.CanEnableOption && DeverrouillageCheck.IsChecked == true)
-        {
-            // Ne pas forcer unsave ici — juste informer via résumé.
-        }
     }
 
     private async void DeverrouillageInstall_Click(object sender, RoutedEventArgs e)
@@ -1104,19 +1117,27 @@ public partial class MainWindow : Window
         _journal.Info(LogCategory.Ui, "déverrouillage : désinstallateur lancé (runas)");
     }
 
-    private void DeverrouillageSeal_Click(object sender, RoutedEventArgs e)
+    private void DeverrouillageSeal_Click(object sender, RoutedEventArgs e) =>
+        SealPasswordFromUi(DeverrouillagePasswordBox, DeverrouillageConsentCheck.IsChecked == true);
+
+    private void DeverrouillageSealAdvanced_Click(object sender, RoutedEventArgs e) =>
+        SealPasswordFromUi(DeverrouillagePasswordBoxAdvanced, DeverrouillageConsentCheckAdvanced.IsChecked == true);
+
+    private void SealPasswordFromUi(System.Windows.Controls.PasswordBox box, bool consent)
     {
-        var pwd = DeverrouillagePasswordBox.SecurePassword;
+        var pwd = box.SecurePassword;
         try
         {
-            var result = _passwordSealer.SealWithConsent(pwd, DeverrouillageConsentCheck.IsChecked == true);
+            var result = _passwordSealer.SealWithConsent(pwd, consent);
             DeverrouillageActionMessage.Text = result.Message;
             if (result.Ok)
                 _journal.Info(LogCategory.Ui, "déverrouillage : mot de passe scellé (OK, aucun secret journalisé)");
+            else if (!string.IsNullOrEmpty(result.Message))
+                _journal.Info(LogCategory.Ui, "déverrouillage : enregistrement — " + result.Message);
         }
         finally
         {
-            DeverrouillagePasswordBox.Clear();
+            box.Clear();
             pwd.Dispose();
             RefreshDeverrouillageUi();
         }

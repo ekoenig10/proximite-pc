@@ -108,6 +108,21 @@ public sealed class ProximityEngine
         }
     }
 
+    /// <summary>
+    /// Après veille / trou de minuteur : le temps passé endormi n'est pas du silence téléphone.
+    /// Remet l'horloge de silence et annule une confirmation LOIN en cours ; conserve _lastProcheT.
+    /// </summary>
+    public void IgnoreSleepSilence(double now)
+    {
+        lock (_lock)
+        {
+            if (_lastT is not null)
+                _lastT = now;
+            _belowSince = null;
+            _confirmNeeded = null;
+        }
+    }
+
     /// <summary>Ajoute une mesure RSSI issue d'une annonce AUTHENTIFIEE.</summary>
     public void AddSample(double t, double rssi)
     {
