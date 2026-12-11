@@ -2,7 +2,7 @@
 
 Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
 
-Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.7.0** / **APK 1.6.1** (`version.json` : versionCode 10601 + `exeSha256`). Module Déverrouillage : **intégré à l’exe** (plus de zip séparé).
+Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.7.1** / **APK 1.6.1** (`version.json` : versionCode 10601 + `exeSha256`). Déverrouillage Windows : **intégré à l’exe**, activation en 1 clic (invisible hors autorisation Windows).
 
 ![ProximitePC thème sombre](docs/img/exe-theme-sombre.png)
 
@@ -39,7 +39,7 @@ Les hashes exacts de chaque version sont dans les notes de release et les fichie
 2. Lancer l’exe : toujours en **mode réel** (verrouille la session au LOIN confirmé). La croix masque dans la zone de notification.
 3. Bouton **Afficher le QR d’appairage** → scanner avec le téléphone (ou coller la clé hex à la main).
 4. Calibrer (collé / 2 m / 5 m / 10 m) si les seuils par défaut ne conviennent pas.
-5. (Optionnel) **Déverrouillage Windows** dans Réglages : **Installer / Mettre à jour le module** (UAC), enregistrer le mot de passe, activer — puis test Win+L. Après une maj auto de l’exe, un bandeau peut demander de mettre à jour le module.
+5. (Optionnel) **Déverrouillage Windows** dans Réglages : bouton **Activer le déverrouillage automatique** (une autorisation Windows, puis mot de passe), puis test Win+L. Après une maj auto de l’exe, un bandeau peut demander une mise à jour de sécurité.
 
 ## Fonctionnement
 

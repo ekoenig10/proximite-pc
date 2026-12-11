@@ -11,10 +11,10 @@
     <RootNamespace>ProximitePC</RootNamespace>
     <AssemblyName>ProximitePC</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.7.0</Version>
-    <AssemblyVersion>1.7.0.0</AssemblyVersion>
-    <FileVersion>1.7.0.0</FileVersion>
-    <InformationalVersion>1.7.0</InformationalVersion>
+    <Version>1.7.1</Version>
+    <AssemblyVersion>1.7.1.0</AssemblyVersion>
+    <FileVersion>1.7.1.0</FileVersion>
+    <InformationalVersion>1.7.1</InformationalVersion>
     <ProviderDllPath>..\module-deverrouillage\out\ProximiteDeverrouillageProvider.dll</ProviderDllPath>
     <ProviderBuildScript>..\module-deverrouillage\tools\build-cpp.ps1</ProviderBuildScript>
     <ApplicationIcon>Assets\ProximitePC.ico</ApplicationIcon>

@@ -3,6 +3,22 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.7.1] - 2026-12-12
+
+### Ajouté
+
+- **Activation en 1 clic** : bouton « Activer le déverrouillage automatique » (une autorisation Windows, attente de fin, puis saisie du mot de passe dans l’UI) ; bandeau « Une mise à jour de sécurité est nécessaire » après maj de l’exe.
+- **CI** : compilation C++ unique (artefact → job .NET), `timeout-minutes`, `dotnet test --blame-hang-timeout 5m`, licences Android sans `yes | sdkmanager`.
+
+### Corrigé
+
+- **Invisible** : plus aucun lancement PowerShell / `.cmd` / `.ps1` depuis l’appli ; mode `--installer-module` / `--desinstaller-module` sans fenêtre ni instance unique.
+- **Tests** : clés de test sans TPM (évite blocage CI sur `CngKey.Create`).
+
+### Modifié
+
+- Exe **1.7.1** ; APK reste **1.6.1**.
+
 ## [1.7.0] - 2026-12-11
 
 ### Ajouté
