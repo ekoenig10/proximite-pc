@@ -27,6 +27,8 @@ public static class UiVisibleCopy
     public const string StatusPassword = "Mot de passe à enregistrer";
     public const string StatusModule = "Module non installé";
     public const string StatusOff = "Désactivé";
+    public const string SettingsToggleExpanded = SettingsPanelDecision.ToggleNameExpanded;
+    public const string SettingsToggleCollapsed = SettingsPanelDecision.ToggleNameCollapsed;
 
     public static IEnumerable<string> AllUserFacingLabels()
     {
@@ -50,12 +52,16 @@ public static class UiVisibleCopy
         yield return StatusPassword;
         yield return StatusModule;
         yield return StatusOff;
+        yield return SettingsToggleExpanded;
+        yield return SettingsToggleCollapsed;
+        yield return SettingsPanelDecision.ToggleToolTipExpanded;
+        yield return SettingsPanelDecision.ToggleToolTipCollapsed;
         yield return "Proche";
         yield return "Loin";
         yield return "Téléphone non détecté";
         yield return "Signal intermédiaire";
         yield return "Recherche";
-        yield return "Version 1.6.3 · à jour";
+        yield return "Version 1.6.4 · à jour";
         yield return DeverrouillageRegistry.AccessDeniedUserMessage;
         yield return "Mot de passe enregistré.";
         yield return "Cochez la case pour enregistrer votre mot de passe.";

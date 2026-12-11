@@ -56,6 +56,8 @@ public partial class MainWindow : Window
     private bool _startHiddenInTray;
     private bool _sessionEnding;
     private CancellationTokenSource? _showSignalCts;
+    private bool _settingsPanelActionWasRequise;
+    private bool _settingsPanelAutoExpandSuppressed;
 
     public MainWindow()
     {
@@ -1034,6 +1036,62 @@ public partial class MainWindow : Window
         DeverrouillageUninstallButton.IsEnabled = ui.CanUninstall;
         DeverrouillageInstallButton.IsEnabled = ui.CanInstall;
         DeverrouillageCheck.IsEnabled = ui.CanEnableOption || ui.OptionEnabled;
+
+        SyncSettingsPanelForAction(ui.StatusKind);
+    }
+
+    private void SyncSettingsPanelForAction(DeverrouillageStatusKind statusKind)
+    {
+        bool action = SettingsPanelDecision.IsActionRequise(statusKind, DeverrouillageActionMessage.Text);
+        if (SettingsPanelDecision.ActionAppeared(_settingsPanelActionWasRequise, action))
+            _settingsPanelAutoExpandSuppressed = false;
+        if (!action)
+            _settingsPanelAutoExpandSuppressed = false;
+        _settingsPanelActionWasRequise = action;
+        ApplySettingsPanelLayout();
+    }
+
+    private void ApplySettingsPanelLayout()
+    {
+        bool show = SettingsPanelDecision.ShouldShowPanel(
+            _settings.PanneauReglagesReplie,
+            _settingsPanelActionWasRequise,
+            _settingsPanelAutoExpandSuppressed);
+        var chrome = SettingsPanelDecision.BuildChrome(show);
+        SettingsGapColumn.Width = new GridLength(chrome.GapColumnWidth);
+        SettingsPanelColumn.MinWidth = chrome.PanelColumnMinWidth;
+        SettingsPanelColumn.Width = chrome.PanelColumnStar
+            ? new GridLength(1, GridUnitType.Star)
+            : new GridLength(0);
+        SettingsPanelBorder.Visibility = chrome.PanelVisible ? Visibility.Visible : Visibility.Collapsed;
+        MinWidth = chrome.WindowMinWidth;
+        SettingsToggleButton.Content = chrome.ToggleContent;
+        SettingsToggleButton.ToolTip = chrome.ToggleToolTip;
+        System.Windows.Automation.AutomationProperties.SetName(SettingsToggleButton, chrome.ToggleAutomationName);
+    }
+
+    private void SettingsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        bool currentlyShown = SettingsPanelDecision.ShouldShowPanel(
+            _settings.PanneauReglagesReplie,
+            _settingsPanelActionWasRequise,
+            _settingsPanelAutoExpandSuppressed);
+        if (currentlyShown)
+        {
+            _settings.PanneauReglagesReplie = true;
+            if (_settingsPanelActionWasRequise)
+                _settingsPanelAutoExpandSuppressed = true;
+        }
+        else
+        {
+            _settings.PanneauReglagesReplie = false;
+            _settingsPanelAutoExpandSuppressed = false;
+        }
+
+        try { SettingsStore.Save(_settings); } catch { /* optionnel */ }
+        ApplySettingsPanelLayout();
+        _journal.Info(LogCategory.Ui, "panneau réglages : " +
+            (_settings.PanneauReglagesReplie ? "préférence replié" : "préférence déplié"));
     }
 
     private async void DeverrouillageInstall_Click(object sender, RoutedEventArgs e)

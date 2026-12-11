@@ -9,8 +9,8 @@
     <Grid Margin="16">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="24"/>
-            <ColumnDefinition Width="*" MinWidth="380"/>
+            <ColumnDefinition x:Name="SettingsGapColumn" Width="24"/>
+            <ColumnDefinition x:Name="SettingsPanelColumn" Width="*" MinWidth="380"/>
         </Grid.ColumnDefinitions>
 
         <!-- Panneau gauche : état, graphe, 3 chiffres, diagnostic -->
@@ -47,9 +47,13 @@
                             <ToggleButton x:Name="RealModeToggle" Style="{StaticResource SwitchToggle}"
                                           Content="Mode réel (verrouille le PC)" Click="RealModeToggle_Click"
                                           ToolTip="Éteint = simulation (conservée au prochain lancement). Allumé = mode réel : verrouille la session au LOIN confirmé (défaut, persisté)."/>
+                            <Button x:Name="SettingsToggleButton" Content="Réglages ◂" Margin="12,0,0,0" Padding="12,4"
+                                    MinWidth="110" Click="SettingsToggle_Click"
+                                    ToolTip="Masquer le panneau des réglages"
+                                    AutomationProperties.Name="Masquer les réglages"/>
                         </StackPanel>
                         <TextBlock x:Name="ScannerText" Style="{StaticResource Dim}" Margin="0,8,0,0" HorizontalAlignment="Right"
-                                   Text="scanner : …" TextAlignment="Right"/>
+                                   Text="scanner : …" TextAlignment="Right" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Grid>
 
@@ -169,11 +173,11 @@
         </Border>
 
         <!-- Panneau droit : Mode, Seuils, Appairage, Application -->
-        <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="0">
+        <Border x:Name="SettingsPanelBorder" Grid.Column="2" Style="{StaticResource Panel}" Padding="0">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16">
-                <StackPanel>
+                <StackPanel MinWidth="340">
                     <TextBlock Text="Apparence" Style="{StaticResource SectionTitle}"/>
-                    <TextBlock Text="Thème de l'interface" Style="{StaticResource Dim}" Margin="0,0,0,4"/>
+                    <TextBlock Text="Thème de l'interface" Style="{StaticResource Dim}" Margin="0,0,0,4" TextWrapping="Wrap"/>
                     <ComboBox x:Name="ThemeCombo" SelectionChanged="ThemeCombo_Changed">
                         <ComboBoxItem Content="Sombre" Tag="Dark"/>
                         <ComboBoxItem Content="Clair" Tag="Light"/>
@@ -183,7 +187,7 @@
                     <Border Style="{StaticResource SectionDivider}"/>
 
                     <TextBlock Text="Mode" Style="{StaticResource SectionTitle}"/>
-                    <TextBlock x:Name="RealModeHint" Style="{StaticResource Dim}"
+                    <TextBlock x:Name="RealModeHint" Style="{StaticResource Dim}" TextWrapping="Wrap"
                                Text="Interrupteur « Mode réel (verrouille le PC) » : allumé par défaut et mémorisé (reglages.json). Éteint = simulation (aussi mémorisée). Verrouillage au LOIN confirmé (LockWorkStation) ; réveil au retour. Jamais de déverrouillage. Croix = zone de notification."/>
                     <CheckBox x:Name="DemoCheck" Content="Signal de démonstration (sans téléphone)" Margin="0,10,0,0"
                               Click="DemoCheck_Click"/>

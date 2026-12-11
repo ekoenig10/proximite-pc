@@ -71,6 +71,7 @@ public static class SettingsUiService
         DeverrouillageAutomatiqueExperimental = current.DeverrouillageAutomatiqueExperimental,
         AutoUpdate = current.AutoUpdate,
         ModeReel = current.ModeReel,
+        PanneauReglagesReplie = current.PanneauReglagesReplie,
     };
 
     public static string SettingsChangeLog(string logText, ProximitySettings old, ProximitySettings s) =>

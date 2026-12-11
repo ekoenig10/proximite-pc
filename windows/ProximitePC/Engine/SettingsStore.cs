@@ -70,6 +70,13 @@ public sealed class ProximitySettings
     /// </summary>
     public bool ModeReel { get; set; } = true;
 
+    /// <summary>
+    /// Préférence utilisateur : panneau de droite (réglages) replié.
+    /// Défaut false = déplié. Absent d'un ancien reglages.json → false.
+    /// L'auto-dépliage sur action requise n'écrit pas cette clé.
+    /// </summary>
+    public bool PanneauReglagesReplie { get; set; }
+
     public ProximitySettings Clone() => (ProximitySettings)MemberwiseClone();
 
     /// <summary>Retourne null si les reglages sont coherents, sinon un message d'erreur en francais.</summary>
