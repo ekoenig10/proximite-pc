@@ -3,6 +3,21 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.6.5] - 2026-12-11
+
+### Ajouté
+
+- **Interface** : dialogues WPF stylisés (`StyledDialog`) — thème sombre, pastille colorée, boutons primaires ; remplacent tous les `MessageBox` natifs Windows.
+- **CI** : job Android sans `setup-android` (SDK de l’image + `platforms;android-34` / `build-tools;34.0.0`) ; `release.yml` en `workflow_dispatch` uniquement (garde FR, publication locale documentée).
+
+### Corrigé
+
+- **Tests** : flush journal déterministe (sentinelle FIFO) ; test d’interblocage post-maj synchronisé (plus de flaky sous charge).
+
+### Modifié
+
+- Exe **1.6.5** ; APK reste **1.6.1** ; module Déverrouillage reste **1.5.0**.
+
 ## [1.6.4] - 2026-12-11
 
 ### Ajouté

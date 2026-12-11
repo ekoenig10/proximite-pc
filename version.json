@@ -1,8 +1,1 @@
-{
-    "versionCode":  10601,
-    "versionName":  "1.6.1",
-    "apkUrl":  "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
-    "sha256":  "498452c04646b8fdd4fa0cbf5fe10f64ff8531a3bf631c9aefb133c4ab7eae06",
-    "exeSha256":  "26f06a55c932d88224022f84dca4274c1cc27aa5ab2fc283a39c7be6794dc10f",
-    "notes":  "1.6.4 exe — panneau de droite dépliable/repliable. APK inchangée 1.6.1."
-}
+{"versionCode":10601,"versionName":"1.6.1","apkUrl":"https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk","sha256":"498452c04646b8fdd4fa0cbf5fe10f64ff8531a3bf631c9aefb133c4ab7eae06","exeSha256":"7d4b4cb4f1790ac2c34a1ef79c35ff2f5e03cd087f3909fa1c4dd50b3d7de3e2","notes":"1.6.5 exe — dialogues stylisés, CI corrigée. APK inchangée 1.6.1."}
