@@ -11,10 +11,12 @@
     <RootNamespace>ProximitePC</RootNamespace>
     <AssemblyName>ProximitePC</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.6.6</Version>
-    <AssemblyVersion>1.6.6.0</AssemblyVersion>
-    <FileVersion>1.6.6.0</FileVersion>
-    <InformationalVersion>1.6.6</InformationalVersion>
+    <Version>1.7.0</Version>
+    <AssemblyVersion>1.7.0.0</AssemblyVersion>
+    <FileVersion>1.7.0.0</FileVersion>
+    <InformationalVersion>1.7.0</InformationalVersion>
+    <ProviderDllPath>..\module-deverrouillage\out\ProximiteDeverrouillageProvider.dll</ProviderDllPath>
+    <ProviderBuildScript>..\module-deverrouillage\tools\build-cpp.ps1</ProviderBuildScript>
     <ApplicationIcon>Assets\ProximitePC.ico</ApplicationIcon>
     <Product>ProximitePC</Product>
     <Company>Enzo Koenig</Company>
@@ -46,7 +48,34 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\ProximitePC.ico" LogicalName="ProximitePC.Assets.ProximitePC.ico" />
+    <EmbeddedResource Include="$(ProviderDllPath)"
+                      LogicalName="ProximitePC.Embedded.ProximiteDeverrouillageProvider.dll"
+                      Condition="Exists('$(ProviderDllPath)')" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ProviderSource Include="..\module-deverrouillage\src\provider\**\*.cpp" />
+    <ProviderSource Include="..\module-deverrouillage\src\provider\**\*.h" />
+    <ProviderSource Include="..\module-deverrouillage\src\provider\**\*.def" />
+    <ProviderSource Include="..\module-deverrouillage\src\harness\main.cpp" />
+    <ProviderSource Include="..\module-deverrouillage\tools\build-cpp.ps1" />
+  </ItemGroup>
+
+  <Target Name="BuildProviderDll" BeforeTargets="BeforeCompile"
+          Condition="'$(SkipProviderDllBuild)' != 'true'"
+          Inputs="@(ProviderSource)"
+          Outputs="$(ProviderDllPath);Generated\EmbeddedModuleMetadata.g.cs">
+    <Message Importance="high" Text="Compilation du module Credential Provider…" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProviderBuildScript)&quot; -Configuration Release -Version $(Version)"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          IgnoreExitCode="false" />
+    <Copy SourceFiles="..\module-deverrouillage\generated\EmbeddedModuleMetadata.g.cs"
+          DestinationFiles="Generated\EmbeddedModuleMetadata.g.cs"
+          SkipUnchangedFiles="false"
+          Condition="Exists('..\module-deverrouillage\generated\EmbeddedModuleMetadata.g.cs')" />
+    <Error Text="DLL provider absente : $(ProviderDllPath). Lancez module-deverrouillage\tools\build-cpp.ps1."
+           Condition="!Exists('$(ProviderDllPath)')" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="NSec.Cryptography" Version="24.4.0" />
