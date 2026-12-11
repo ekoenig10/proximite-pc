@@ -3,6 +3,16 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.6.4] - 2026-12-11
+
+### Ajouté
+
+- **Interface** : panneau de droite (réglages / options / déverrouillage / mises à jour) dépliable et repliable via le bouton **Réglages ◂ / ▸** ; préférence `PanneauReglagesReplie` dans `reglages.json` (défaut déplié) ; auto-dépliage si action requise (mot de passe, module, échec HKLM) sans écraser la préférence.
+
+### Modifié
+
+- Exe **1.6.4** ; APK reste **1.6.1** ; module Déverrouillage reste **1.5.0**.
+
 ## [1.6.3] - 2026-12-11
 
 ### Corrigé
