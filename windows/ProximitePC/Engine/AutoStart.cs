@@ -24,7 +24,8 @@ public static class AutoStart
         if (enabled)
         {
             var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'exécutable introuvable.");
-            k.SetValue(ValueName, "\"" + exe + "\"", RegistryValueKind.String);
+            // Nouvelles inscriptions : démarrage caché dans la zone de notification.
+            k.SetValue(ValueName, "\"" + exe + "\" --tray", RegistryValueKind.String);
         }
         else
         {
