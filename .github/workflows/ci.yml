@@ -16,6 +16,7 @@ jobs:
   secrets:
     name: Secrets (gitleaks)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -36,6 +37,7 @@ jobs:
   cpp-module:
     name: Module C++ (provider + harness)
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -47,13 +49,30 @@ jobs:
         working-directory: windows/module-deverrouillage
         shell: pwsh
         run: |
-          .\tools\build-cpp.ps1 -Configuration Release -Version 1.7.0
+          .\tools\build-cpp.ps1 -Configuration Release -Version 1.7.1
           if (-not (Test-Path .\out\ProximiteDeverrouillageProvider.dll)) { throw 'DLL manquante' }
           if (-not (Test-Path .\out\ProviderHarness.exe)) { throw 'Harness manquant' }
+          if (-not (Test-Path .\generated\EmbeddedModuleMetadata.g.cs)) { throw 'Metadata manquante' }
+          $stage = Join-Path $env:RUNNER_TEMP 'provider-stage'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item .\out\ProximiteDeverrouillageProvider.dll $stage
+          Copy-Item .\out\ProximiteDeverrouillageProvider.dll.sha256 $stage -ErrorAction SilentlyContinue
+          Copy-Item .\out\ProviderHarness.exe $stage
+          Copy-Item .\generated\EmbeddedModuleMetadata.g.cs $stage
+          echo "PROVIDER_STAGE=$stage" >> $env:GITHUB_ENV
+      - name: Upload provider artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: provider-dll
+          path: ${{ env.PROVIDER_STAGE }}
+          if-no-files-found: error
+          retention-days: 3
 
   dotnet:
     name: .NET build + tests
+    needs: [cpp-module]
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -63,23 +82,40 @@ jobs:
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: "8.0.x"
-      - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2.0.0
-      - name: Build + test (DLL embarquée)
+      - name: Download provider artifact
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          name: provider-dll
+          path: _provider-art
+      - name: Place DLL + metadata (skip rebuild C++)
+        shell: pwsh
+        run: |
+          $out = 'windows/module-deverrouillage/out'
+          $gen = 'windows/module-deverrouillage/generated'
+          New-Item -ItemType Directory -Force -Path $out, $gen, 'windows/ProximitePC/Generated' | Out-Null
+          Copy-Item '_provider-art/ProximiteDeverrouillageProvider.dll' $out -Force
+          Copy-Item '_provider-art/ProximiteDeverrouillageProvider.dll.sha256' $out -Force -ErrorAction SilentlyContinue
+          Copy-Item '_provider-art/ProviderHarness.exe' $out -Force -ErrorAction SilentlyContinue
+          Copy-Item '_provider-art/EmbeddedModuleMetadata.g.cs' $gen -Force
+          Copy-Item '_provider-art/EmbeddedModuleMetadata.g.cs' 'windows/ProximitePC/Generated/EmbeddedModuleMetadata.g.cs' -Force
+      - name: Build + test (DLL artefact, pas de rebuild C++)
         working-directory: windows
         shell: pwsh
         run: |
-          # BeforeCompile reconstruit la DLL (MSVC sur windows-latest).
+          $skip = '-p:SkipProviderDllBuild=true'
           dotnet build .\ProximitePC\ProximitePC.csproj -c Release `
-            -p:RunAnalyzers=true -p:AnalysisLevel=latest-recommended
-          dotnet test .\ProximitePC.Tests\ProximitePC.Tests.csproj -c Release `
-            -p:RunAnalyzers=true -p:AnalysisLevel=latest-recommended
-          dotnet test .\ProximitePC.Tests\ProximitePC.Tests.csproj -c Release --no-build
-          dotnet test .\ProximitePC.Tests\ProximitePC.Tests.csproj -c Release --no-build
+            -p:RunAnalyzers=true -p:AnalysisLevel=latest-recommended $skip
+          dotnet test .\ProximitePC.Tests\ProximitePC.Tests.csproj -c Release --no-build `
+            --blame-hang-timeout 5m --blame-hang-dump-type none
+          dotnet test .\ProximitePC.Tests\ProximitePC.Tests.csproj -c Release --no-build `
+            --blame-hang-timeout 5m --blame-hang-dump-type none
+          dotnet test .\ProximitePC.Tests\ProximitePC.Tests.csproj -c Release --no-build `
+            --blame-hang-timeout 5m --blame-hang-dump-type none
 
   android:
     name: Android build + tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -93,28 +129,48 @@ jobs:
       - name: Android SDK (image ubuntu-latest)
         run: |
           set -euo pipefail
-          # compileSdk = 34 (android/app/build.gradle.kts) — pas d'action setup-android
-          # (celle-ci tentait d'installer le paquet obsolète « tools »).
+          # compileSdk = 34 — pas d'action setup-android (paquet « tools » obsolète).
+          # Licences pré-écrites : évite « yes | sdkmanager » qui peut bloquer le pipe.
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$ANDROID_HOME" ]; then
+            for c in /usr/local/lib/android/sdk "$HOME/Android/Sdk" /opt/android-sdk; do
+              if [ -d "$c" ]; then ANDROID_HOME="$c"; break; fi
+            done
+          fi
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           echo "ANDROID_HOME=$ANDROID_HOME"
           test -d "$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf '%s\n' \
+            "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
+            "d56f5187479451bea6f8666787d0297f4ab726c4" \
+            "24333f8a63b6825ea9c5514f83c2829b004d1fee" \
+            > "$ANDROID_HOME/licenses/android-sdk-license"
+          printf '%s\n' "84831b9409646a918e30573bab4c9c91346d8abd" \
+            > "$ANDROID_HOME/licenses/android-sdk-preview-license"
           SDKMANAGER=""
           for c in \
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "$ANDROID_HOME/cmdline-tools/bin/sdkmanager" \
-            "$ANDROID_HOME/tools/bin/sdkmanager"
+            "$ANDROID_HOME/cmdline-tools/bin/sdkmanager"
           do
             if [ -x "$c" ]; then SDKMANAGER="$c"; break; fi
           done
           if [ -z "$SDKMANAGER" ]; then
-            # Dernier recours : cmdline-tools versionnée
             SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n1 || true)"
           fi
-          test -n "$SDKMANAGER" && test -x "$SDKMANAGER"
-          echo "sdkmanager=$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+            echo "sdkmanager=$SDKMANAGER"
+            # timeout évite un blocage si le gestionnaire attend stdin
+            timeout 180 "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" || \
+              timeout 180 "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" || true
+            # Si platforms déjà présentes sur l'image, on continue
+            test -d "$ANDROID_HOME/platforms/android-34" || \
+              test -d "$ANDROID_HOME/platforms/android-34.0" || \
+              ls "$ANDROID_HOME/platforms" || true
+          else
+            echo "sdkmanager introuvable — on s'appuie sur le SDK préinstallé de l'image"
+            test -d "$ANDROID_HOME/platforms" || { echo "Pas de platforms Android"; exit 1; }
+          fi
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
       - name: Unit tests + assembleDebug

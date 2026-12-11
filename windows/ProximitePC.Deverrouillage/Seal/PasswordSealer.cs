@@ -77,9 +77,11 @@ public static class PasswordSealer
         bool usedTpm = false;
         string backend;
         CngKey key;
+        // Clés de test : jamais TPM/Platform Crypto — Create() peut bloquer sans UI (CI GitHub).
+        bool allowTpm = !preferredKeyName.StartsWith(TestKeyNamePrefix, StringComparison.Ordinal);
         try
         {
-            key = OpenOrCreateRsaKey(preferredKeyName, preferTpm: true, machineKey, out usedTpm, out backend);
+            key = OpenOrCreateRsaKey(preferredKeyName, preferTpm: allowTpm, machineKey, out usedTpm, out backend);
         }
         catch
         {

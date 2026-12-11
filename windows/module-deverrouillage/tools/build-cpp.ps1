@@ -6,7 +6,7 @@ param(
     [string]$Configuration = 'Release',
     [ValidateSet('x64')]
     [string]$Platform = 'x64',
-    [string]$Version = '1.7.0'
+    [string]$Version = '1.7.1'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,8 +43,7 @@ function Find-VcVars {
     return $null
 }
 
-function Build-WithMsvc([string]$vcvars) {
-    Write-Host "MSVC via $vcvars"
+function Write-ProviderRc {
     @"
 1 VERSIONINFO
 FILEVERSION $fileVer
@@ -75,17 +74,48 @@ BEGIN
   END
 END
 "@ | Set-Content -Path $Rc -Encoding ASCII
+}
 
+function Invoke-ClDirect {
+    Write-ProviderRc
+    Write-Host "MSVC direct (cl déjà dans le PATH)"
+    & rc /nologo /fo "$Res" "$Rc"
+    if ($LASTEXITCODE -ne 0) { throw "rc failed ($LASTEXITCODE)" }
+    $clArgs = @(
+        '/nologo', '/std:c++17', '/EHsc', '/O2', '/DNDEBUG', '/DUNICODE', '/D_UNICODE', '/DWIN32_LEAN_AND_MEAN',
+        "/I$Inc", '/LD'
+    ) + $Src + @(
+        "/Fe$Dll", "/Fo$Out\", '/link', "/DEF:$Def", "$Res",
+        'bcrypt.lib', 'crypt32.lib', 'advapi32.lib', 'ole32.lib', 'oleaut32.lib', 'ncrypt.lib', 'uuid.lib', 'user32.lib'
+    )
+    & cl @clArgs
+    if ($LASTEXITCODE -ne 0) { throw "cl DLL failed ($LASTEXITCODE)" }
+    $harnessSrc = Join-Path $Root 'src\harness\main.cpp'
+    & cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN `
+        "/I$Inc" "/Fe$Harness" "/Fo$Out\harness-" $harnessSrc /link ole32.lib advapi32.lib uuid.lib user32.lib
+    if ($LASTEXITCODE -ne 0) { throw "cl harness failed ($LASTEXITCODE)" }
+}
+
+function Build-WithMsvc([string]$vcvars) {
+    Write-Host "MSVC via $vcvars"
+    Write-ProviderRc
     $srcList = ($Src | ForEach-Object { "`"$_`"" }) -join ' '
+    # echo off + redirection : évite toute attente interactive ; vcvars non interactif.
     $cmd = @"
-call `"$vcvars`" >nul
+@echo off
+set VSCMD_SKIP_SENDTELEMETRY=1
+call `"$vcvars`" >nul 2>nul
+if errorlevel 1 exit /b 1
 rc /nologo /fo `"$Res`" `"$Rc`"
+if errorlevel 1 exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /I`"$Inc`" /LD $srcList /Fe`"$Dll`" /Fo`"$Out\\`" /link /DEF:`"$Def`" `"$Res`" bcrypt.lib crypt32.lib advapi32.lib ole32.lib oleaut32.lib ncrypt.lib uuid.lib user32.lib
+if errorlevel 1 exit /b 1
 cl /nologo /std:c++17 /EHsc /O2 /DNDEBUG /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /I`"$Inc`" /Fe`"$Harness`" /Fo`"$Out\\harness-`" `"$(Join-Path $Root 'src\harness\main.cpp')`" /link ole32.lib advapi32.lib uuid.lib user32.lib
+exit /b %ERRORLEVEL%
 "@
     $bat = Join-Path $Out '_build-msvc.bat'
     Set-Content -Path $bat -Value $cmd -Encoding ASCII
-    $p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$bat`"" -Wait -PassThru -NoNewWindow
+    $p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/d', '/c', "`"$bat`"" -Wait -PassThru -NoNewWindow
     if ($p.ExitCode -ne 0) { throw "MSVC build failed ($($p.ExitCode))" }
 }
 
@@ -109,8 +139,14 @@ function Build-WithMingw {
     if ($LASTEXITCODE -ne 0) { throw "Harness mingw build failed" }
 }
 
-$vcvars = Find-VcVars
-if ($vcvars) { Build-WithMsvc $vcvars } else { Build-WithMingw }
+$clCmd = Get-Command cl -ErrorAction SilentlyContinue
+if ($clCmd) {
+    Invoke-ClDirect
+}
+else {
+    $vcvars = Find-VcVars
+    if ($vcvars) { Build-WithMsvc $vcvars } else { Build-WithMingw }
+}
 
 if (-not (Test-Path $Dll)) { throw "DLL absente après build : $Dll" }
 $hash = (Get-FileHash -Algorithm SHA256 $Dll).Hash.ToLowerInvariant()
@@ -119,7 +155,7 @@ Set-Content -Path "$Dll.sha256" -Value $hash -Encoding ASCII
 $genDir = Join-Path $Root 'generated'
 New-Item -ItemType Directory -Force -Path $genDir | Out-Null
 $cs = @"
-// Généré par tools/build-cpp.ps1 — ne pas éditer à la main.
+// Généré par tools/build-cpp — ne pas éditer à la main.
 namespace ProximitePC.Services.Deverrouillage;
 
 internal static class EmbeddedModuleMetadata

@@ -113,7 +113,7 @@ public class DeverrouillageBridgeTests
     }
 
     [Fact]
-    public void Harnais_dll_deverrouillage_si_presente()
+    public async Task Harnais_dll_deverrouillage_si_presente()
     {
         var dll = @"C:\Users\e.koenig\Desktop\Outils\proximite-pc-deverrouillage\out\ProximiteDeverrouillageProvider.dll";
         var harness = @"C:\Users\e.koenig\Desktop\Outils\proximite-pc-deverrouillage\out\ProviderHarness.exe";
@@ -136,11 +136,22 @@ public class DeverrouillageBridgeTests
         try
         {
             using var p = System.Diagnostics.Process.Start(psi)!;
-            string stdout = p.StandardOutput.ReadToEnd();
-            string stderr = p.StandardError.ReadToEnd();
-            Assert.True(p.WaitForExit(120_000));
-            // Exit 0 = OK. Exit ≠ 0 souvent = conflit live / credential provider déjà chargé :
-            // on documente sans faire échouer la suite moteur (pas d'écriture ProgramData exigée).
+            var stdoutTask = p.StandardOutput.ReadToEndAsync();
+            var stderrTask = p.StandardError.ReadToEndAsync();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try
+            {
+                await p.WaitForExitAsync(cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { p.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                Assert.Fail("harnais C++ : timeout 30 s");
+            }
+            var stdout = await stdoutTask;
+            var stderr = await stderrTask;
+            // Exit 0 = OK. Exit ≠ 0 souvent = conflit live :
+            // on documente sans faire échouer la suite moteur.
             if (p.ExitCode != 0)
             {
                 Assert.DoesNotContain("ProximitePC\\Deverrouillage\\events.log", stdout + stderr);
