@@ -310,8 +310,15 @@ public static class PipeKeySealer
         File.WriteAllBytes(SystemBlobPath, sealedResult.Blob);
     }
 
+    /// <summary>
+    /// Override du chemin utilisateur (tests uniquement : dossier temporaire).
+    /// Null = %APPDATA%\ble-proximite\cle-pipe.dpapi. Jamais ProgramData.
+    /// </summary>
+    public static string? UserBlobPathOverride { get; set; }
+
     public static string UserBlobPath =>
-        Path.Combine(
+        UserBlobPathOverride
+        ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "ble-proximite", "cle-pipe.dpapi");
 
