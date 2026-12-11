@@ -40,14 +40,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="16,0,0,0">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Border x:Name="SimulationBadge" Background="#33FFB020" BorderBrush="#FFB020" BorderThickness="1"
-                                    CornerRadius="3" Padding="8,3" Margin="0,0,10,0" VerticalAlignment="Center">
-                                <TextBlock Text="SIMULATION" FontSize="11" FontWeight="SemiBold" Foreground="#FFB020"/>
-                            </Border>
-                            <ToggleButton x:Name="RealModeToggle" Style="{StaticResource SwitchToggle}"
-                                          Content="Mode réel (verrouille le PC)" Click="RealModeToggle_Click"
-                                          ToolTip="Éteint = simulation (conservée au prochain lancement). Allumé = mode réel : verrouille la session au LOIN confirmé (défaut, persisté)."/>
-                            <Button x:Name="SettingsToggleButton" Content="Réglages ◂" Margin="12,0,0,0" Padding="12,4"
+                            <Button x:Name="SettingsToggleButton" Content="Réglages ◂" Padding="12,4"
                                     MinWidth="110" Click="SettingsToggle_Click"
                                     ToolTip="Masquer le panneau des réglages"
                                     AutomationProperties.Name="Masquer les réglages"/>
@@ -178,19 +171,11 @@
                 <StackPanel MinWidth="340">
                     <TextBlock Text="Apparence" Style="{StaticResource SectionTitle}"/>
                     <TextBlock Text="Thème de l'interface" Style="{StaticResource Dim}" Margin="0,0,0,4" TextWrapping="Wrap"/>
-                    <ComboBox x:Name="ThemeCombo" SelectionChanged="ThemeCombo_Changed">
-                        <ComboBoxItem Content="Sombre" Tag="Dark"/>
-                        <ComboBoxItem Content="Clair" Tag="Light"/>
-                        <ComboBoxItem Content="Système" Tag="System"/>
-                    </ComboBox>
-
-                    <Border Style="{StaticResource SectionDivider}"/>
-
-                    <TextBlock Text="Mode" Style="{StaticResource SectionTitle}"/>
-                    <TextBlock x:Name="RealModeHint" Style="{StaticResource Dim}" TextWrapping="Wrap"
-                               Text="Interrupteur « Mode réel (verrouille le PC) » : allumé par défaut et mémorisé (reglages.json). Éteint = simulation (aussi mémorisée). Verrouillage au LOIN confirmé (LockWorkStation) ; réveil au retour. Jamais de déverrouillage. Croix = zone de notification."/>
-                    <CheckBox x:Name="DemoCheck" Content="Signal de démonstration (sans téléphone)" Margin="0,10,0,0"
-                              Click="DemoCheck_Click"/>
+                    <ToggleButton x:Name="ThemeDarkToggle" Style="{StaticResource AccentSwitchToggle}"
+                                  Content="Thème sombre" Click="ThemeDarkToggle_Click"
+                                  ToolTip="Allumé = thème sombre. Éteint = thème clair. Mémorisé dans reglages.json."
+                                  AutomationProperties.Name="Thème sombre"
+                                  AutomationProperties.HelpText="Interrupteur : allumé pour le thème sombre, éteint pour le thème clair."/>
 
                     <Border Style="{StaticResource SectionDivider}"/>
 
