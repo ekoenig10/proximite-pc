@@ -38,6 +38,8 @@ public class UiVisibleCopyTests
             new EngineSnapshot(10, ProximityState.Proche, Decision.Proche, -60, -65, 0, -60, 0.2, 5, 1, -70, -50, -60, 2, 10, 10, false, 0, 5, false),
             ctx);
         Assert.Equal("Proche", proche.StateText);
+        Assert.DoesNotContain("LOIN sans action", proche.DetailText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("verrouillage toutes les", proche.DetailText, StringComparison.OrdinalIgnoreCase);
 
         var loin = ProximityDisplayMapper.Map(
             new EngineSnapshot(10, ProximityState.Loin, Decision.Loin, -95, -95, -2, -95, 0.2, 5, 1, -100, -90, -95, 2, 10, 10, true, 5, 5, false, 0, "LOIN"),

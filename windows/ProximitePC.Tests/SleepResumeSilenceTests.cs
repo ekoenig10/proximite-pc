@@ -76,4 +76,27 @@ public class SleepResumeSilenceTests
         Assert.Equal(Decision.Loin, snap.Decision);
         Assert.True(snap.SilenceSec >= 100);
     }
+
+    [Fact]
+    public void Trou_2s_telephone_colle_n_est_pas_LOIN()
+    {
+        var s = new ProximitySettings
+        {
+            EntreeProche = -60, SortieProche = -66, Loin = -72,
+            ConfirmLoinSec = 2, ConfirmTendanceSec = 2, FenetreSec = 3,
+            PerduApresSec = 2, PenteTendance = -1.5,
+        };
+        var eng = new ProximityEngine(s, startTime: 0);
+        for (double t = 0; t <= 8; t += 0.5)
+        {
+            eng.AddSample(t, -45);
+            eng.Evaluate(t);
+        }
+
+        var gap = eng.Evaluate(8 + 2.3);
+        Assert.NotEqual(Decision.Loin, gap.Decision);
+
+        var perdu = eng.Evaluate(8 + ProximityEngine.MinSilenceWhenLastWasProcheSec + 0.2);
+        Assert.Equal(Decision.Loin, perdu.Decision);
+    }
 }

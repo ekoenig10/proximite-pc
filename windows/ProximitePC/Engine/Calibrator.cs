@@ -78,7 +78,7 @@ public static class Calibrator
             // Confirm courte : LOIN → verrou en ~2 s (pas 8 s « prudence » qui retardait tout).
             proposed.ConfirmLoinSec = 2;
             proposed.ConfirmTendanceSec = 2;
-            proposed.PerduApresSec = Math.Min(proposed.PerduApresSec, 3);
+            proposed.PerduApresSec = Math.Max(proposed.PerduApresSec, 6);
 
             if (cinq.P90 >= deux.P10 - 2)
                 warnings.Add("Les distributions « 2 m » et « 5 m » se chevauchent fortement : éloignez-vous davantage à 5 m, ou refaites la mesure.");

@@ -3,6 +3,17 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.8.2] - 2026-12-13
+
+### Corrigé
+
+- **Flash écran noir téléphone collé** : un trou BLE de ~2 s n’est plus un LOIN si la dernière annonce était encore PROCHE (silence min. 6 s).
+- **Interface** : plus de phrase « LOIN sans action : au plus un verrouillage toutes les 15 s… » sur l’état Proche.
+
+### Modifié
+
+- Exe **1.8.2** ; APK reste **1.6.1**.
+
 ## [1.8.1] - 2026-12-13
 
 ### Corrigé

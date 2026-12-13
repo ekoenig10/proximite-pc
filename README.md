@@ -2,7 +2,7 @@
 
 Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Au LOIN : **écran noir** (verrou logiciel). Au PROCHE : l’écran se libère. Secours téléphone mort : **mot de passe Windows** sur l’écran noir.
 
-Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.8.1** / **APK 1.6.1** (`version.json` : versionCode 10601 + `exeSha256`). Option **Déverrouillage Windows** (module intégré) pour Win+L / Hello.
+Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.8.2** / **APK 1.6.1** (`version.json` : versionCode 10601 + `exeSha256`). Option **Déverrouillage Windows** (module intégré) pour Win+L / Hello.
 
 ![ProximitePC thème sombre](docs/img/exe-theme-sombre.png)
 

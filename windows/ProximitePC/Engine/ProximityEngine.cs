@@ -64,6 +64,11 @@ public sealed class ProximityEngine
     public const double MaxGapInWindowSec = 1.5;
     /// <summary>Garde « PROCHE récent » : clôture LOIN exige aussi p75 &lt; Loin (pas un creux isolé).</summary>
     public const double RecentProcheGuardSec = 60.0;
+    /// <summary>
+    /// Trou BLE Windows (~2 s) téléphone collé : ne pas traiter comme LOIN.
+    /// Silence plus long seulement si la dernière annonce était encore PROCHE.
+    /// </summary>
+    public const double MinSilenceWhenLastWasProcheSec = 6.0;
 
     private readonly object _lock = new();
     private readonly List<(double T, double Rssi)> _samples = new();
@@ -71,6 +76,7 @@ public sealed class ProximityEngine
     private ProximitySettings _s;
     private readonly double _t0;
     private double? _lastT;
+    private double? _lastRssi;
     private long _total;
     private Decision _decision = Decision.Hesitant;
     private double? _belowSince;
@@ -100,6 +106,7 @@ public sealed class ProximityEngine
             _samples.Clear();
             _history.Clear();
             _lastT = null;
+            _lastRssi = null;
             _total = 0;
             _decision = Decision.Hesitant;
             _belowSince = null;
@@ -130,6 +137,7 @@ public sealed class ProximityEngine
         {
             _samples.Add((t, rssi));
             _lastT = _lastT is null ? t : Math.Max(_lastT.Value, t);
+            _lastRssi = rssi;
             _total++;
         }
     }
@@ -142,7 +150,10 @@ public sealed class ProximityEngine
             var s = _s;
 
             double? silence = _lastT is null ? null : now - _lastT.Value;
-            bool absent = _lastT is null || silence > s.PerduApresSec;
+            double perduNeed = s.PerduApresSec;
+            if (_lastRssi is not null && _lastRssi.Value >= s.EntreeProche)
+                perduNeed = Math.Max(perduNeed, MinSilenceWhenLastWasProcheSec);
+            bool absent = _lastT is null || silence > perduNeed;
 
             // Fenêtre glissante ConfirmLoinSec : p75 des annonces authentifiées reçues (trous ignorés).
             double confirmWin = Math.Max(s.ConfirmLoinSec, s.FenetreSec);

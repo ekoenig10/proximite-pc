@@ -48,7 +48,6 @@ public static class ProximityDisplayMapper
                 ProximityState.Perdu => "Plus de signal authentifié.",
                 _ => $"Signal {s.Haut:0.0} dBm · {s.AnnoncesFenetre} mesures sur {ctx.Settings.FenetreSec:0} s.",
             };
-        if (ctx.Controller.LastBlockReason is { } why) detail += " · LOIN sans action : " + why;
         vm.DetailText = detail;
 
         vm.ScannerText = ctx.ScannerOk ? "scanner BLE : " + ctx.ScannerMsg : "scanner BLE en erreur : " + ctx.ScannerMsg;

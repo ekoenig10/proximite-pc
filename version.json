@@ -3,6 +3,6 @@
   "versionName": "1.6.1",
   "apkUrl": "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
   "sha256": "498452c04646b8fdd4fa0cbf5fe10f64ff8531a3bf631c9aefb133c4ab7eae06",
-  "exeSha256": "88b48ff7dbc76f25b050092d3797c70fa2511fe2cf50a69d97c5e97eb123d98f",
-  "notes": "1.8.1 exe — cooldown verrou 15 s, PROCHE stable 2 s, confirm LOIN 2 s ; seuils locaux réactifs. APK 1.6.1."
+  "exeSha256": "fb8fe9adece928ba899045ab3e221a305d27dc3d6fbe7d164e909f97dd508b95",
+  "notes": "1.8.2 exe — plus de flash collé (trou BLE 2s) ; plus de message cooldown à l’écran. APK 1.6.1."
 }
