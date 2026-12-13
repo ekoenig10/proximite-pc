@@ -168,13 +168,37 @@ public class CalibratorTests
     }
 
     [Fact]
-    public void Sanitize_remplace_LOIN_moins_71()
+    public void Sanitize_ne_touche_pas_un_LOIN_serre_volontaire()
     {
-        var s = new ProximitySettings { EntreeProche = -64, SortieProche = -68, Loin = -71 };
+        var s = new ProximitySettings { EntreeProche = -60, SortieProche = -66, Loin = -72, ConfirmLoinSec = 2 };
+        Assert.False(s.SanitizeAggressiveThresholds());
+        Assert.Equal(-72, s.Loin);
+    }
+
+    [Fact]
+    public void Sanitize_corrige_hysteresis_nulle()
+    {
+        var s = new ProximitySettings { EntreeProche = -60, SortieProche = -62, Loin = -61 };
         Assert.True(s.SanitizeAggressiveThresholds());
-        Assert.True(s.Loin <= Calibrator.LoinPrudentMax);
+        Assert.True(s.SortieProche - s.Loin >= 4);
         Assert.Null(s.Validate());
     }
+
+    [Fact]
+    public void Calibrage_propose_confirm_2s()
+    {
+        var samples = new Dictionary<CalibrationStep, List<double>>
+        {
+            [CalibrationStep.Colle] = Around(-45, 2, 30, 1),
+            [CalibrationStep.DeuxMetres] = Around(-76, 3, 30, 2),
+            [CalibrationStep.CinqMetres] = Around(-90, 3, 30, 3),
+            [CalibrationStep.DixMetres] = Around(-95, 3, 30, 4),
+        };
+        var r = Calibrator.Compute(samples, new ProximitySettings());
+        Assert.Equal(2, r.Proposed.ConfirmLoinSec);
+        Assert.Equal(2, r.Proposed.ConfirmTendanceSec);
+    }
 }
+
 
 

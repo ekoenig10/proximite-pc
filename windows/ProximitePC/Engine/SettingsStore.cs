@@ -98,22 +98,20 @@ public sealed class ProximitySettings
     }
 
     /// <summary>
-    /// Corrige les calibrages trop serrés (ex. LOIN -71 après l'ancien assistant) qui provoquent
-    /// des verrouillages téléphone collé. Ne touche pas à ApkUrl / Theme / GraphAutoScale.
+    /// Corrige uniquement les seuils physiquement incohérents (hystérésis nulle).
+    /// Ne réécrit plus un LOIN « serré » choisi volontairement (ex. −70) : ça bloquait le verrou.
     /// </summary>
     public bool SanitizeAggressiveThresholds()
     {
-        // Ne corriger que les calibrages clairement dangereux (ex. incident LOIN -71).
-        // Un LOIN à -80 reste acceptable ; les défauts prudents sont à -88.
-        bool aggressive = Loin >= -75 || (SortieProche - Loin) < 4;
-        if (!aggressive) return false;
+        // Gap trop petit = oscillation permanente PROCHE/LOIN — seul cas auto-corrigé.
+        if ((SortieProche - Loin) >= 2 && Loin < -50)
+            return false;
         var fresh = new ProximitySettings();
         EntreeProche = fresh.EntreeProche;
         SortieProche = fresh.SortieProche;
         Loin = fresh.Loin;
-        ConfirmLoinSec = Math.Max(ConfirmLoinSec, fresh.ConfirmLoinSec);
-        ConfirmTendanceSec = Math.Max(ConfirmTendanceSec, fresh.ConfirmTendanceSec);
-        if (ConfirmTendanceSec > ConfirmLoinSec) ConfirmTendanceSec = Math.Min(5, ConfirmLoinSec);
+        if (ConfirmTendanceSec > ConfirmLoinSec)
+            ConfirmTendanceSec = ConfirmLoinSec;
         return true;
     }
 

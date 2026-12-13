@@ -137,7 +137,7 @@ public class ActionControllerTests
     }
 
     [Fact]
-    public void Apres_verrouillage_exige_PROCHE_stable_et_cooldown_2_min()
+    public void Apres_verrouillage_exige_PROCHE_stable_et_cooldown()
     {
         var (c, sys, _) = Make();
         HoldStableProche(c, 0);
@@ -145,17 +145,20 @@ public class ActionControllerTests
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
 
         sys.Calls.Clear();
-        c.Process(Snap(40, ProximityState.Proche, Decision.Proche), false);
-        c.Process(Snap(41, ProximityState.Loin, Decision.Loin), false);
+        // Retour trop bref : pas de PROCHE stable → pas de 2e verrou.
+        c.Process(Snap(32, ProximityState.Proche, Decision.Proche), false);
+        c.Process(Snap(33, ProximityState.Loin, Decision.Loin), false);
         Assert.DoesNotContain("lock", sys.Calls);
 
+        // PROCHE stable OK mais encore dans le cooldown MinLockIntervalSec.
+        HoldStableProche(c, 34);
+        c.Process(Snap(40, ProximityState.Loin, Decision.Loin), false);
+        Assert.DoesNotContain("lock", sys.Calls);
+        Assert.Contains($"{ActionController.MinLockIntervalSec:0}", c.LastBlockReason ?? "");
+
+        // Après cooldown : nouveau verrou autorisé.
         HoldStableProche(c, 50);
-        c.Process(Snap(60, ProximityState.Loin, Decision.Loin), false);
-        Assert.DoesNotContain("lock", sys.Calls);
-        Assert.Contains("2", c.LastBlockReason ?? "");
-
-        HoldStableProche(c, 160);
-        c.Process(Snap(200, ProximityState.Loin, Decision.Loin), false);
+        c.Process(Snap(50 + ActionController.MinLockIntervalSec, ProximityState.Loin, Decision.Loin), false);
         Assert.Contains("lock", sys.Calls);
     }
 
@@ -176,7 +179,7 @@ public class ActionControllerTests
     }
 
     [Fact]
-    public void Rejeu_incident_19h36_telephone_colle_zero_verrouillage_avec_nouveaux_garde_fous()
+    public void Rejeu_incident_19h36_telephone_colle_pas_de_verrou_sans_stable_ni_dans_cooldown()
     {
         var (c, sys, _) = Make();
 
@@ -185,14 +188,16 @@ public class ActionControllerTests
         c.Process(Snap(24, ProximityState.Loin, Decision.Loin), false);
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
 
+        // Retour sans PROCHE stable : pas de 2e verrou.
         c.Process(Snap(32, ProximityState.Proche, Decision.Proche), false);
         c.Process(Snap(33, ProximityState.Hesitant, Decision.Hesitant), false);
-        c.Process(Snap(40, ProximityState.Loin, Decision.Loin), false);
+        c.Process(Snap(36, ProximityState.Loin, Decision.Loin), false);
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
 
-        HoldStableProche(c, 59);
-        c.Process(Snap(79, ProximityState.Hesitant, Decision.Hesitant), false);
-        c.Process(Snap(91, ProximityState.Loin, Decision.Loin), false);
+        // Stable OK mais encore dans les 15 s de cooldown.
+        HoldStableProche(c, 37);
+        c.Process(Snap(38, ProximityState.Hesitant, Decision.Hesitant), false);
+        c.Process(Snap(39, ProximityState.Loin, Decision.Loin), false);
         Assert.Equal(1, sys.Calls.Count(x => x == "lock"));
     }
 

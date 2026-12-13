@@ -75,9 +75,10 @@ public static class Calibrator
             proposed.EntreeProche = Math.Clamp(entree, -90, -40);
             proposed.SortieProche = Math.Clamp(sortie, -100, proposed.EntreeProche - 3);
             proposed.Loin = Math.Clamp(loin, -110, Math.Min(proposed.SortieProche - 6, LoinPrudentMax));
-            proposed.ConfirmLoinSec = Math.Max(proposed.ConfirmLoinSec, 8);
-            proposed.ConfirmTendanceSec = Math.Min(proposed.ConfirmTendanceSec, proposed.ConfirmLoinSec);
-            proposed.ConfirmTendanceSec = Math.Max(proposed.ConfirmTendanceSec, 5);
+            // Confirm courte : LOIN → verrou en ~2 s (pas 8 s « prudence » qui retardait tout).
+            proposed.ConfirmLoinSec = 2;
+            proposed.ConfirmTendanceSec = 2;
+            proposed.PerduApresSec = Math.Min(proposed.PerduApresSec, 3);
 
             if (cinq.P90 >= deux.P10 - 2)
                 warnings.Add("Les distributions « 2 m » et « 5 m » se chevauchent fortement : éloignez-vous davantage à 5 m, ou refaites la mesure.");

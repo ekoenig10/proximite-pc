@@ -259,17 +259,19 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
 /// <summary>
 /// Point d'extension unique des actions système liées à la proximité (lock / réveil).
 /// Toujours en mode réel (1.6.6+) : verrou logiciel plein écran au LOIN, fermeture au PROCHE.
-/// Garde-fous : scanner en erreur = jamais de verrouillage ; PROCHE stable ≥ 5 s requis ;
-/// au plus un verrouillage / 2 min ; apres un verrouillage, il faut a nouveau un PROCHE stable.
+/// Garde-fous : scanner en erreur = jamais de verrouillage ; PROCHE stable ≥ StableProcheSec ;
+/// anti-rafale MinLockIntervalSec ; apres un verrouillage, il faut a nouveau un PROCHE stable.
 /// Silence (PERDU) apres PROCHE stable → verrouillage (decision LOIN) : le drapeau
 /// « non authentifie » ne bloque pas ce cas (plus d'annonce recente par definition).
 /// LOIN = verrou logiciel (pas LockWorkStation). Secours : saisie MDP Windows (batterie morte).
 /// </summary>
 public sealed class ActionController
 {
-    public const double AntiRebondSec = 5.0;
-    public const double StableProcheSec = 5.0;
-    public const double MinLockIntervalSec = 120.0;
+    public const double AntiRebondSec = 3.0;
+    /// <summary>PROCHE authentifié stable avant d’autoriser un verrou (si déjà connecté au PC, 2 s suffisent).</summary>
+    public const double StableProcheSec = 2.0;
+    /// <summary>Anti-rafale entre deux verrous logiciels (plus 120 s : bloquait les tests / allers-retours).</summary>
+    public const double MinLockIntervalSec = 15.0;
 
     private readonly ISystemActions _system;
     private readonly Action<string> _log;
@@ -416,7 +418,7 @@ public sealed class ActionController
         if (!authenticated && !silenceLoin)
             return "signal non authentifie (doute) : aucune action";
         if (!_seenClose)
-            return "telephone pas encore vu PROCHE de facon stable (≥ 5 s) depuis le lancement / le dernier verrouillage";
+            return $"telephone pas encore vu PROCHE de facon stable (≥ {StableProcheSec:0} s) depuis le lancement / le dernier verrouillage";
         // Panne scanner PC ≠ absence du téléphone : toujours bloquer.
         if (scannerError)
             return "scanner BLE en erreur (panne PC) : aucune action — pas une absence du téléphone";

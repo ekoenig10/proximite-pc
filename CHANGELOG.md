@@ -3,6 +3,17 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.8.1] - 2026-12-13
+
+### Corrigé
+
+- **Verrou trop lent / « LOIN mais rien »** : cooldown 120 s → **15 s** ; PROCHE stable **2 s** (plus 5 s) ; confirmation calibrage **2 s** (plus forcé à 8 s).
+- **Sanitize** : ne réécrit plus un LOIN volontairement serré (ex. −70) au démarrage.
+
+### Modifié
+
+- Exe **1.8.1** ; APK reste **1.6.1**.
+
 ## [1.8.0] - 2026-12-13
 
 ### Ajouté
