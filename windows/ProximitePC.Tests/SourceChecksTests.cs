@@ -44,6 +44,7 @@ public class SourceChecksTests
             "PairingWindow.xaml.cs",
             "MainWindow.xaml.cs", // brushes d'état ; shortcut: ViewModel/thème en P2
             "UiBrushes.cs", // palette état PROCHE/HÉSITANT/… (P1.9 ViewModel)
+            "SoftLockOverlay.cs", // verrou logiciel : toujours noir/blanc (indépendant du thème UI)
         };
 
         var offenders = new List<string>();
