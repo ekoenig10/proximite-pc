@@ -8,16 +8,7 @@ namespace ProximitePC.Views;
 /// <summary>Applique le theme sombre / clair / systeme aux ressources de l'application.</summary>
 public static class ThemeApplier
 {
-    public static void Apply(UiThemeKind kind)
-    {
-        bool dark = kind switch
-        {
-            UiThemeKind.Light => false,
-            UiThemeKind.Dark => true,
-            _ => IsSystemDark(),
-        };
-        ApplyDark(dark);
-    }
+    public static void Apply(UiThemeKind kind) => ApplyDark(IsDark(kind));
 
     public static bool IsSystemDark()
     {
@@ -30,6 +21,39 @@ public static class ThemeApplier
         }
         catch { /* defaut sombre */ }
         return true;
+    }
+
+    /// <summary>True si le thème appliqué (ou système) est sombre.</summary>
+    public static bool IsDark(UiThemeKind kind) => kind switch
+    {
+        UiThemeKind.Light => false,
+        UiThemeKind.Dark => true,
+        _ => IsSystemDark(),
+    };
+
+    /// <summary>
+    /// Force fond/texte + barre de titre sur une fenêtre (les styles TargetType Window
+    /// ne suffisent pas toujours sous Win11 : client area blanc + texte clair).
+    /// </summary>
+    public static void ApplyWindowChrome(Window window, UiThemeKind? kind = null)
+    {
+        var r = Application.Current.Resources;
+        // Dialogues AllowsTransparency (StyledDialog) : ne pas écraser le fond Transparent.
+        if (!window.AllowsTransparency && r["BgBrush"] is Brush bg)
+        {
+            window.Background = bg;
+        }
+
+        if (r["TextBrush"] is Brush fg)
+        {
+            window.Foreground = fg;
+        }
+
+        bool dark = kind is { } k
+            ? IsDark(k)
+            : r["BgBrush"] is SolidColorBrush scb && scb.Color.R < 128;
+
+        WindowHelper.ApplyDarkTitleBar(window, dark);
     }
 
     private static void ApplyDark(bool dark)
@@ -89,10 +113,10 @@ public static class ThemeApplier
             Set(r, "CaretBrush", "#1A1A1A");
         }
 
-        if (Application.Current.MainWindow is Window w)
+        // Forcer toutes les fenêtres ouvertes (Win11 ignore parfois le Style TargetType=Window).
+        foreach (Window w in Application.Current.Windows)
         {
-            w.Background = (Brush)r["BgBrush"];
-            w.Foreground = (Brush)r["TextBrush"];
+            ApplyWindowChrome(w, dark ? UiThemeKind.Dark : UiThemeKind.Light);
         }
     }
 

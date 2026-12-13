@@ -20,7 +20,7 @@ public partial class PairingWindow : Window
     public PairingWindow(byte[] key, Func<bool> isAuthenticated)
     {
         InitializeComponent();
-        WindowHelper.ApplyDarkTitleBar(this);
+        ThemeApplier.ApplyWindowChrome(this);
         WindowHelper.ExcludeFromCapture(this);
         _key = key;
         _isAuthenticated = isAuthenticated;
@@ -44,7 +44,8 @@ public partial class PairingWindow : Window
         if (_isAuthenticated())
         {
             AuthText.Text = "✔ Signal authentifié reçu : le téléphone est appairé.";
-            AuthText.Foreground = new SolidColorBrush(Color.FromRgb(0x3D, 0xDC, 0x84));
+            if (TryFindResource("GreenBrush") is Brush green)
+                AuthText.Foreground = green;
         }
         CountdownText.Text = $"Ce QR se masque automatiquement dans {_remaining} s.";
         if (_remaining-- <= 0) Close();

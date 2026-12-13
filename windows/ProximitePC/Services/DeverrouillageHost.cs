@@ -107,21 +107,49 @@ public sealed class DeverrouillageHost : IAsyncDisposable
         }
     }
 
-    /// <summary>Annonce PXK1 authentifiée alors que l'état moteur est PROCHE.</summary>
-    public void NotifyProcheFrais()
+    /// <summary>
+    /// Annonce PXK1 authentifiée alors que le téléphone est encore présent (PROCHE / HÉSITANT).
+    /// Rafraîchit le jeton pipe ; si la session est verrouillée, redemande un léger réveil écran
+    /// (rideau LogonUI Win11) au plus toutes les 1,5 s.
+    /// </summary>
+    public void NotifyProcheFrais(Action? wakeDisplayWhenLocked = null)
     {
         var ts = DateTimeOffset.UtcNow;
         _lastNotifyProcheUtc = ts;
         UnlockPipeServer? server;
+        bool locked;
         lock (_sync)
         {
             EnsureKeyFingerprintLocked();
             server = _server;
+            locked = IsSessionLocked();
             if (server is null) return;
             server.NotifyProche(ts);
         }
         _journal.Detailed(LogCategory.Sys,
-            $"déverrouillage : NotifyProche ts={ts:O} sessionLocked={IsSessionLocked()}");
+            $"déverrouillage : NotifyProche ts={ts:O} sessionLocked={locked}");
+
+        if (locked && wakeDisplayWhenLocked is not null)
+            MaybeWakeLockedDisplay(wakeDisplayWhenLocked);
+    }
+
+    private DateTimeOffset _lastWakeWhileLockedUtc = DateTimeOffset.MinValue;
+
+    private void MaybeWakeLockedDisplay(Action wake)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastWakeWhileLockedUtc < TimeSpan.FromMilliseconds(1500))
+            return;
+        _lastWakeWhileLockedUtc = now;
+        try
+        {
+            wake();
+            _journal.Detailed(LogCategory.Sys, "déverrouillage : réveil écran (session verrouillée)");
+        }
+        catch (Exception ex)
+        {
+            _journal.Detailed(LogCategory.Sys, "déverrouillage : réveil écran échoué — " + ex.GetType().Name);
+        }
     }
 
     private void EnsureKeyFingerprintLocked()

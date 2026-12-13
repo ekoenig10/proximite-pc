@@ -3,6 +3,22 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.8.0] - 2026-12-13
+
+### Ajouté
+
+- **Verrou logiciel** : au LOIN, plein écran noir (plus de `LockWorkStation` / écran de verrouillage Windows pour ce flux). Au PROCHE, fermeture automatique. Secours batterie morte : saisie du mot de passe Windows sur l’écran noir (`LogonUser`).
+- **Raccourcis** : blocage Win / Alt+Tab / Ctrl+Esc / Ctrl+Shift+Esc / Alt+F4 pendant le verrou (Ctrl+Alt+Suppr reste une limite système Windows).
+
+### Corrigé
+
+- **Thème** : fenêtres Calibrage / Appairage / dialogues alignées sur le thème sombre/clair (plus de fond blanc + texte illisible).
+- **Bridge** : PROCHE frais aussi en HÉSITANT ; détection session verrouillée plus fiable (LogonUI).
+
+### Modifié
+
+- Exe **1.8.0** ; APK reste **1.6.1**.
+
 ## [1.7.1] - 2026-12-12
 
 ### Ajouté

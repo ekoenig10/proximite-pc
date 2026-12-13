@@ -10,10 +10,18 @@ public interface ISystemActions
     /// <summary>Réveil écran sans commande MonitorPower (entrée minimale / ES_DISPLAY_REQUIRED ponctuel).</summary>
     void WakeDisplay();
     /// <summary>
+    /// Réveil + levée du rideau LogonUI Win11 (souris + Espace) — uniquement session verrouillée,
+    /// pour que l'autologon du Credential Provider puisse atteindre SetSelected/GetSerialization.
+    /// </summary>
+    void DismissLockCurtain();
+    /// <summary>
     /// Maintient le scan actif (PowerRequest System+Execution, sans Display).
     /// Libérée à l'arrêt. N'empêche pas une veille manuelle utilisateur.
     /// </summary>
     void SetScanPowerHold(bool hold);
+
+    /// <summary>Ferme le verrou logiciel. No-op par défaut (tests).</summary>
+    void ReleaseSoftLock() { }
 }
 
 /// <summary>Implementation reelle (user32 / kernel32). Aucune extinction ecran forcee ni mise en veille programmee.</summary>
@@ -27,16 +35,16 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
     private const int PowerRequestSystemRequired = 1;
     private const int PowerRequestExecutionRequired = 3;
     private const uint InputMouse = 0;
+    private const uint InputKeyboard = 1;
     private const uint MouseeventfMove = 0x0001;
     private const uint MouseeventfMoveNoCoalesce = 0x2000;
+    private const uint KeyeventfKeyup = 0x0002;
+    private const ushort VkSpace = 0x20;
 
     private readonly object _holdLock = new();
     private IntPtr _powerRequest = IntPtr.Zero;
     private bool _holdActive;
     private CancellationTokenSource? _wakeCts;
-
-    [DllImport("user32.dll", EntryPoint = "LockWorkStation", SetLastError = true)]
-    private static extern bool LockWorkStationNative();
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
@@ -56,17 +64,44 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
 
-    public void LockWorkstation() => LockWorkStationNative();
+    public void LockWorkstation() => SoftLockOverlay.Show();
+
+    public void ReleaseSoftLock() => SoftLockOverlay.Hide();
 
     public void WakeDisplay()
     {
-        // Impulsion souris relative 0/1 px puis retour — sans commande MonitorPower.
+        PulseMouseNudge();
+        PulseDisplayRequired();
+    }
+
+    public void DismissLockCurtain()
+    {
+        // Réveil + tentative de lever le rideau (Espace) pour afficher la saisie MDP.
+        // Depuis la session user, SendInput n'atteint parfois pas Winlogon — le CP côté
+        // LogonUI refait le geste. Ici on aide quand ça passe.
+        PulseMouseNudge();
+        PulseSpaceForCurtain();
+        PulseDisplayRequired();
+    }
+
+    private static void PulseSpaceForCurtain()
+    {
+        var inputs = new INPUT[2];
+        inputs[0] = Key(0x20, keyUp: false); // VK_SPACE
+        inputs[1] = Key(0x20, keyUp: true);
+        _ = SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    private static void PulseMouseNudge()
+    {
         var inputs = new INPUT[2];
         inputs[0] = MouseMove(0, 1);
         inputs[1] = MouseMove(0, -1);
         _ = SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+    }
 
-        // ES_DISPLAY_REQUIRED ponctuel (~1 s), sans maintenir l'écran allumé en continu.
+    private void PulseDisplayRequired()
+    {
         _ = SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
         _wakeCts?.Cancel();
         _wakeCts = new CancellationTokenSource();
@@ -76,7 +111,6 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
             try
             {
                 await Task.Delay(1000, token).ConfigureAwait(false);
-                // Rétablit CONTINUOUS ; le hold PowerRequest (si actif) reste la source de vérité scan.
                 _ = SetThreadExecutionState(EsContinuous);
             }
             catch (OperationCanceledException) { /* nouveau réveil */ }
@@ -161,6 +195,22 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
         },
     };
 
+    private static INPUT Key(ushort vk, bool keyUp) => new()
+    {
+        type = InputKeyboard,
+        U = new InputUnion
+        {
+            ki = new KEYBDINPUT
+            {
+                wVk = vk,
+                wScan = 0,
+                dwFlags = keyUp ? KeyeventfKeyup : 0,
+                time = 0,
+                dwExtraInfo = UIntPtr.Zero,
+            },
+        },
+    };
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ReasonContext
     {
@@ -181,6 +231,7 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
     private struct InputUnion
     {
         [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -193,16 +244,26 @@ public sealed class WindowsSystemActions : ISystemActions, IDisposable
         public uint time;
         public UIntPtr dwExtraInfo;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public UIntPtr dwExtraInfo;
+    }
 }
 
 /// <summary>
 /// Point d'extension unique des actions système liées à la proximité (lock / réveil).
-/// Toujours en mode réel (1.6.6+) : LockWorkStation au LOIN, réveil au PROCHE.
+/// Toujours en mode réel (1.6.6+) : verrou logiciel plein écran au LOIN, fermeture au PROCHE.
 /// Garde-fous : scanner en erreur = jamais de verrouillage ; PROCHE stable ≥ 5 s requis ;
 /// au plus un verrouillage / 2 min ; apres un verrouillage, il faut a nouveau un PROCHE stable.
 /// Silence (PERDU) apres PROCHE stable → verrouillage (decision LOIN) : le drapeau
 /// « non authentifie » ne bloque pas ce cas (plus d'annonce recente par definition).
-/// LOIN = LockWorkStation uniquement (pas d'extinction ecran forcee : veille moderne).
+/// LOIN = verrou logiciel (pas LockWorkStation). Secours : saisie MDP Windows (batterie morte).
 /// </summary>
 public sealed class ActionController
 {
@@ -225,7 +286,7 @@ public sealed class ActionController
         _system = system;
         _log = log;
         AcquirePowerHold();
-        _log("actions proximité : verrouillage (LockWorkStation) au LOIN — pas d'extinction ecran forcee");
+        _log("actions proximité : verrou logiciel au LOIN — pas LockWorkStation, pas d'extinction ecran forcee");
     }
 
     public bool Suspended { get; set; }
@@ -294,7 +355,7 @@ public sealed class ActionController
                 _log($"transition {_lastDecision?.ToString() ?? "-"} -> LOIN · {detail}");
                 if (snap.Now - _lastActionT >= AntiRebondSec)
                 {
-                    _log($"verrouillage autorisé · {detail} → LockWorkStation");
+                    _log($"verrouillage autorisé · {detail} → verrou logiciel");
                     Safe(_system.LockWorkstation);
                     _lastActionT = snap.Now;
                     _lastLockT = snap.Now;
@@ -307,6 +368,7 @@ public sealed class ActionController
             case Decision.Proche:
                 _blockedLogged = false;
                 LastBlockReason = null;
+                Safe(_system.ReleaseSoftLock);
                 _log($"transition {_lastDecision?.ToString() ?? "-"} -> PROCHE · {DescribeSnap(snap)}");
                 // Réveil immédiat à la 1re transition PROCHE (pas d'anti-rebond écran).
                 _log("PROCHE → réveil écran (SendInput / ES_DISPLAY_REQUIRED ponctuel, sans MonitorPower)");
@@ -328,6 +390,9 @@ public sealed class ActionController
     }
 
     public void Shutdown() => ReleasePowerHold();
+
+    /// <summary>Réveil + levée rideau LogonUI pendant une session verrouillée (autologon CP).</summary>
+    public void WakeDisplayForUnlock() => Safe(_system.DismissLockCurtain);
 
     private void TrackStableProche(EngineSnapshot snap)
     {

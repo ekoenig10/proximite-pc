@@ -10,6 +10,8 @@ public class ActionControllerTests
         public List<string> Calls { get; } = new();
         public void LockWorkstation() => Calls.Add("lock");
         public void WakeDisplay() => Calls.Add("wake");
+        public void DismissLockCurtain() => Calls.Add("dismiss-curtain");
+        public void ReleaseSoftLock() => Calls.Add("release-soft-lock");
         public void SetScanPowerHold(bool hold) => Calls.Add(hold ? "hold-on" : "hold-off");
     }
 
@@ -36,7 +38,7 @@ public class ActionControllerTests
         var (c, sys, log) = Make();
         Assert.Contains("hold-on", sys.Calls);
         Assert.Contains(log, l => l.Contains("actions proximité", StringComparison.OrdinalIgnoreCase)
-            || l.Contains("LockWorkStation", StringComparison.Ordinal));
+            || l.Contains("verrou logiciel", StringComparison.Ordinal));
         _ = c;
     }
 
@@ -59,7 +61,18 @@ public class ActionControllerTests
         Assert.Null(typeof(ISystemActions).GetMethod("MonitorOff"));
         Assert.Null(typeof(ISystemActions).GetMethod("MonitorOn"));
         Assert.NotNull(typeof(ISystemActions).GetMethod("WakeDisplay"));
+        Assert.NotNull(typeof(ISystemActions).GetMethod("DismissLockCurtain"));
         Assert.NotNull(typeof(ISystemActions).GetMethod("SetScanPowerHold"));
+    }
+
+    [Fact]
+    public void WakeDisplayForUnlock_leve_le_rideau_pas_seulement_le_nudge_souris()
+    {
+        var (c, sys, _) = Make();
+        sys.Calls.Clear();
+        c.WakeDisplayForUnlock();
+        Assert.Contains("dismiss-curtain", sys.Calls);
+        Assert.DoesNotContain("wake", sys.Calls);
     }
 
     [Fact]
@@ -71,6 +84,7 @@ public class ActionControllerTests
         sys.Calls.Clear();
         c.Process(Snap(31, ProximityState.Proche, Decision.Proche), false);
         Assert.Contains("wake", sys.Calls);
+        Assert.Contains("release-soft-lock", sys.Calls);
         Assert.Contains(log, l => l.Contains("réveil") || l.Contains("reveil") || l.Contains("WakeDisplay") || l.Contains("écran"));
     }
 
@@ -100,7 +114,7 @@ public class ActionControllerTests
         HoldStableProche(c);
         c.Process(Snap(30, ProximityState.Perdu, Decision.Loin), scannerError: false, authenticated: false);
         Assert.Contains("lock", sys.Calls);
-        Assert.Contains(log, l => l.Contains("LockWorkStation"));
+        Assert.Contains(log, l => l.Contains("verrou logiciel"));
     }
 
     [Fact]

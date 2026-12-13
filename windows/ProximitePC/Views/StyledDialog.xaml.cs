@@ -44,7 +44,7 @@ public partial class StyledDialog : Window
 
         Loaded += (_, _) =>
         {
-            WindowHelper.ApplyDarkTitleBar(this, dark: true);
+            ThemeApplier.ApplyWindowChrome(this);
             PrimaryButton.Focus();
         };
     }

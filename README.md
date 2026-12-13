@@ -1,8 +1,8 @@
 # Proximité PC
 
-Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Le PC **ne se déverrouille jamais tout seul** : Windows Hello reste le seul moyen d’ouvrir la session.
+Outil personnel pour **verrouiller un PC Windows** quand le téléphone s’éloigne, via Bluetooth Low Energy. Au LOIN : **écran noir** (verrou logiciel). Au PROCHE : l’écran se libère. Secours téléphone mort : **mot de passe Windows** sur l’écran noir.
 
-Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.7.1** / **APK 1.6.1** (`version.json` : versionCode 10601 + `exeSha256`). Déverrouillage Windows : **intégré à l’exe**, activation en 1 clic (invisible hors autorisation Windows).
+Licence MIT — © 2026 Enzo Koenig. Version courante : **exe 1.8.0** / **APK 1.6.1** (`version.json` : versionCode 10601 + `exeSha256`). Option **Déverrouillage Windows** (module intégré) pour Win+L / Hello.
 
 ![ProximitePC thème sombre](docs/img/exe-theme-sombre.png)
 
@@ -36,10 +36,10 @@ Les hashes exacts de chaque version sont dans les notes de release et les fichie
 ### PC (Windows 10/11 x64)
 
 1. Copier `ProximitePC.exe` (portable, self-contained .NET 8) où vous voulez — **pas besoin d’installateur**.
-2. Lancer l’exe : toujours en **mode réel** (verrouille la session au LOIN confirmé). La croix masque dans la zone de notification.
+2. Lancer l’exe : toujours en **mode réel** (écran noir au LOIN confirmé). La croix masque dans la zone de notification.
 3. Bouton **Afficher le QR d’appairage** → scanner avec le téléphone (ou coller la clé hex à la main).
 4. Calibrer (collé / 2 m / 5 m / 10 m) si les seuils par défaut ne conviennent pas.
-5. (Optionnel) **Déverrouillage Windows** dans Réglages : bouton **Activer le déverrouillage automatique** (une autorisation Windows, puis mot de passe), puis test Win+L. Après une maj auto de l’exe, un bandeau peut demander une mise à jour de sécurité.
+5. (Optionnel) **Déverrouillage Windows** dans Réglages : pour aussi gérer Win+L / Hello (module intégré, 1 clic).
 
 ## Fonctionnement
 
@@ -52,13 +52,13 @@ Le téléphone émet une annonce BLE authentifiée ~toutes les **100 ms**. Le PC
 | **LOIN** | Au-delà d’environ **5 m** (seuil −88), confirmé ~4–5 s |
 | **PERDU** | Plus d’annonce authentifiée depuis N secondes |
 
-Garde-fous : PROCHE stable ≥ 5 s avant tout verrouillage ; ≤ 1 verrouillage / 2 min ; doute (non auth / PERDU / scanner KO) = **pas** de verrouillage.
+Au LOIN confirmé → **verrou logiciel** (plein écran noir, raccourcis Win / Alt+Tab bloqués). Au PROCHE → fermeture du verrou. Garde-fous : PROCHE stable ≥ 5 s avant tout verrouillage ; ≤ 1 verrouillage / 2 min ; doute (non auth / scanner KO) = **pas** de verrouillage.
 
 ## Sécurité
 
 Voir [`docs/securite.md`](docs/securite.md) et [`docs/audit-securite.md`](docs/audit-securite.md).
 
-En bref : clé dans Keystore (Android) / DPAPI (Windows) ; comparaison HMAC en temps constant ; anti-rejeu ; **0 déverrouillage** ; journaux sans secret ; MAJ HTTPS + **signature minisign** + SHA-256 (+ même certificat APK). Exe : auto-maj optionnelle (voir [`docs/mise-a-jour-auto.md`](docs/mise-a-jour-auto.md)).
+En bref : clé dans Keystore (Android) / DPAPI (Windows) ; comparaison HMAC en temps constant ; anti-rejeu ; journaux sans secret ; MAJ HTTPS + **signature minisign** + SHA-256 (+ même certificat APK). Exe : auto-maj optionnelle (voir [`docs/mise-a-jour-auto.md`](docs/mise-a-jour-auto.md)). Les réglages / calibrage / clé d’appairage restent dans `%APPDATA%\ble-proximite\` entre les MAJ.
 
 ## Limites
 

@@ -87,7 +87,11 @@ public sealed class ProximityRuntime
 
     public event Action<double>? SampleAcceptedForCalibration;
     public event Action? UiRefreshRequested;
-    /// <summary>Annonce PXK1 authentifiée et état moteur PROCHE (pour Bridge déverrouillage).</summary>
+    /// <summary>
+    /// Annonce PXK1 authentifiée alors que le téléphone est encore « présent » pour le Bridge
+    /// (PROCHE ou HÉSITANT — pas LOIN/PERDU). L’HÉSITANT doit continuer à rafraîchir le jeton
+    /// (fenêtre 2 s) pendant que LogonUI décide d’autologon.
+    /// </summary>
     public event Action? AuthenticatedProche;
 
     public void StartBle() => _ble.Start();
@@ -317,7 +321,9 @@ public sealed class ProximityRuntime
 
             if (_measureRateSec is not null) Interlocked.Increment(ref _measureUniqueCount);
             AcceptSample(a.T, a.Rssi);
-            if (_engine.Evaluate(a.T).Etat == ProximityState.Proche)
+            var etat = _engine.Evaluate(a.T).Etat;
+            // HÉSITANT = encore dans la zone utile (pas LOIN confirmé) : garder NotifyProche frais.
+            if (etat is ProximityState.Proche or ProximityState.Hesitant)
                 AuthenticatedProche?.Invoke();
             RequestUiRefresh();
         }

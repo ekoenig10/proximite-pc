@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
@@ -195,14 +196,40 @@ public sealed class UnlockPipeServer : IAsyncDisposable
         return ps;
     }
 
-    /// <summary>Heuristique session verrouillée. Surchargeable en tests.</summary>
+    /// <summary>
+    /// Heuristique session verrouillée (secours si pas de SessionSwitch).
+    /// Win11 : OpenInputDesktop(READ) peut réussir pendant le lock screen — on combine
+    /// SWITCHDESKTOP + présence de LogonUI.
+    /// </summary>
     public static bool IsWorkstationLocked()
     {
         try
         {
-            var h = OpenInputDesktop(0, false, 0x0001);
-            if (h == IntPtr.Zero) return true;
-            CloseDesktop(h);
+            // DESKTOP_SWITCHDESKTOP = 0x0100
+            var hSwitch = OpenInputDesktop(0, false, 0x0100);
+            if (hSwitch == IntPtr.Zero)
+                return true;
+            CloseDesktop(hSwitch);
+
+            var hRead = OpenInputDesktop(0, false, 0x0001);
+            if (hRead == IntPtr.Zero)
+                return true;
+            CloseDesktop(hRead);
+
+            // Lock screen moderne : desktop encore accessible mais LogonUI tourne.
+            foreach (var p in Process.GetProcessesByName("LogonUI"))
+            {
+                try
+                {
+                    _ = p.Id;
+                    return true;
+                }
+                finally
+                {
+                    p.Dispose();
+                }
+            }
+
             return false;
         }
         catch

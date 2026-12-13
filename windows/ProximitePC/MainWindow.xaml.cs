@@ -47,6 +47,8 @@ public partial class MainWindow : Window
     private UiThemeKind? _captureThemeOverride;
     private double? _runtimeForceRssiAfterInit;
     private bool _runtimeForcePerduAfterInit;
+    private bool _testSoftLock;
+    private double _testSoftLockHideAfterSec;
     private double? _measureRateAfterInit;
     private string? _measureOutAfterInit;
 
@@ -88,7 +90,8 @@ public partial class MainWindow : Window
             _runtime.ClearUiRefreshPending();
             Tick();
         }, DispatcherPriority.Render);
-        _runtime.AuthenticatedProche += () => _deverrouillage.NotifyProcheFrais();
+        _runtime.AuthenticatedProche += () =>
+            _deverrouillage.NotifyProcheFrais(() => _runtime.Controller.WakeDisplayForUnlock());
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         MainWindowUiBinder.ApplyThresholdForm(SettingsUiService.Format(_settings),
@@ -150,6 +153,7 @@ public partial class MainWindow : Window
                 mt.Start();
             }
             if (_capturePath is not null) ScheduleCapture();
+            if (_testSoftLock) ScheduleSoftLockTest();
             // Accusé --apres-maj : écrit dans App.OnStartup avant le mutex (plus ici).
             ScheduleAutoUpdateLoop();
             _ = RefreshApkLatestAsync();
@@ -188,6 +192,13 @@ public partial class MainWindow : Window
                      && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var fr))
                 _runtimeForceRssiAfterInit = fr;
             else if (args[i] == "--force-perdu") _runtimeForcePerduAfterInit = true;
+            else if (args[i] == "--test-soft-lock") _testSoftLock = true;
+            else if (args[i] == "--test-soft-lock-cycle" && i + 1 < args.Length
+                     && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var sc))
+            {
+                _testSoftLock = true;
+                _testSoftLockHideAfterSec = Math.Clamp(sc, 1, 60);
+            }
             else if (args[i] == "--measure-rate" && i + 1 < args.Length
                      && double.TryParse(args[++i], NumberStyles.Float, CultureInfo.InvariantCulture, out var mr))
                 _measureRateAfterInit = mr;
@@ -195,6 +206,29 @@ public partial class MainWindow : Window
             else if (args[i] == AutoUpdater.AckArgument) { if (i + 1 < args.Length) i++; }
             else if (args[i] is "--tray" or "--minimise" or "--minimize") _startHiddenInTray = true;
         }
+    }
+
+    private void ScheduleSoftLockTest()
+    {
+        _journal.Info(LogCategory.Sys,
+            _testSoftLockHideAfterSec > 0
+                ? $"test verrou logiciel : affichage { _testSoftLockHideAfterSec:0.#}s puis fermeture (simu PROCHE)"
+                : "test verrou logiciel : saisis ton MDP pour fermer (simu batterie morte)");
+        SoftLockOverlay.Show();
+        if (_testSoftLockHideAfterSec <= 0)
+        {
+            return;
+        }
+
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_testSoftLockHideAfterSec) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            SoftLockOverlay.Hide();
+            _journal.Info(LogCategory.Sys, "test verrou logiciel : fermé (simu PROCHE OK)");
+            Application.Current.Shutdown();
+        };
+        t.Start();
     }
 
     private void InitAutoUpdater()

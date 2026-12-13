@@ -114,6 +114,7 @@ public class UiVisibleCopyTests
     {
         public void LockWorkstation() { }
         public void WakeDisplay() { }
+        public void DismissLockCurtain() { }
         public void SetScanPowerHold(bool hold) { }
     }
 

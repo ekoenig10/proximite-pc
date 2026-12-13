@@ -38,7 +38,7 @@ public partial class CalibrationWindow : Window
     public CalibrationWindow(ProximitySettings current, SampleFeed feed, Action<string>? log = null)
     {
         InitializeComponent();
-        WindowHelper.ApplyDarkTitleBar(this);
+        ThemeApplier.ApplyWindowChrome(this);
         _current = current;
         _feed = feed;
         _log = log;

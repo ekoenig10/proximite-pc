@@ -21,6 +21,7 @@ public class LoinIntermittentEtSilenceTests
         public List<string> Calls { get; } = new();
         public void LockWorkstation() => Calls.Add("lock");
         public void WakeDisplay() => Calls.Add("wake");
+        public void DismissLockCurtain() => Calls.Add("dismiss-curtain");
         public void SetScanPowerHold(bool hold) => Calls.Add(hold ? "hold-on" : "hold-off");
     }
 
@@ -93,7 +94,7 @@ public class LoinIntermittentEtSilenceTests
         ctrl.Process(final, scannerError: false, authenticated: true);
         Assert.Equal(Decision.Loin, final.Decision);
         Assert.Contains("lock", sys.Calls);
-        Assert.Contains(log, l => l.Contains("LockWorkStation") && !l.Contains("[SIMULATION]"));
+        Assert.Contains(log, l => l.Contains("verrou logiciel") && !l.Contains("[SIMULATION]"));
     }
 
     [Fact]
@@ -126,7 +127,7 @@ public class LoinIntermittentEtSilenceTests
         // Silence : authenticated=false (comme ProximityRuntime après PerduApresSec)
         cReal.Process(perduLoin, scannerError: false, authenticated: false);
         Assert.Contains("lock", sysReal.Calls);
-        Assert.Contains(logReal, l => l.Contains("verrouillage autorisé") && l.Contains("LockWorkStation"));
+        Assert.Contains(logReal, l => l.Contains("verrouillage autorisé") && l.Contains("verrou logiciel"));
         Assert.DoesNotContain(logReal, l => l.Contains("[SIMULATION]", StringComparison.Ordinal));
     }
 

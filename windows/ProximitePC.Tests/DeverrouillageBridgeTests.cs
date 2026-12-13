@@ -44,6 +44,31 @@ public class DeverrouillageBridgeTests
     }
 
     [Fact]
+    public async Task Rafraichir_NotifyProche_garde_le_jeton_frais()
+    {
+        var pipeKey = RandomNumberGenerator.GetBytes(32);
+        var pipeName = IsolatedPipeName();
+        await using var server = new UnlockPipeServer(pipeKey, isSessionLocked: () => true, pipeName: pipeName);
+        server.Start();
+        server.NotifyProche(DateTimeOffset.UtcNow.AddMilliseconds(-1500));
+        await Task.Delay(80);
+        // Sans refresh : encore dans la fenêtre 2 s, puis on rafraîchit comme en HÉSITANT live.
+        server.NotifyProche(DateTimeOffset.UtcNow);
+        await Task.Delay(80);
+
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.In);
+        await client.ConnectAsync(2000);
+        var payload = new byte[UnlockToken.Size];
+        int read = await client.ReadAsync(payload);
+        Assert.Equal(UnlockToken.Size, read);
+        var validator = new UnlockTokenValidator();
+        Assert.True(validator.TryAccept(payload, pipeKey, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), out _),
+            "un refresh NotifyProche doit permettre un jeton valide");
+        CryptographicOperations.ZeroMemory(pipeKey);
+        CryptographicOperations.ZeroMemory(payload);
+    }
+
+    [Fact]
     public async Task Annonce_perimee_n_emet_pas_de_jeton()
     {
         var pipeKey = RandomNumberGenerator.GetBytes(32);

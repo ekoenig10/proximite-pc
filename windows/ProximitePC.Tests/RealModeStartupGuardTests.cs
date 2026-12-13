@@ -14,6 +14,7 @@ public class RealModeStartupGuardTests
         public List<string> Calls { get; } = new();
         public void LockWorkstation() => Calls.Add("lock");
         public void WakeDisplay() => Calls.Add("wake");
+        public void DismissLockCurtain() => Calls.Add("dismiss-curtain");
         public void SetScanPowerHold(bool hold) => Calls.Add(hold ? "hold-on" : "hold-off");
     }
 
