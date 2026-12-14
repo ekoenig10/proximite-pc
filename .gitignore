@@ -38,3 +38,6 @@ __pycache__/
 # Exception : sources Seal (noms de fichiers, pas de secrets)
 !windows/ProximitePC.Deverrouillage/Seal/PasswordSealer.cs
 
+# Artifacts / essais locaux (hors dépôt)
+_local/
+

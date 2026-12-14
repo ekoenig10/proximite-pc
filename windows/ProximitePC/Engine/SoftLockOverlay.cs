@@ -2,15 +2,16 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ProximitePC.Engine;
 
 /// <summary>
-/// Verrou logiciel plein écran noir.
+/// Verrou logiciel plein écran noir (comme un vrai lock : opaque, au-dessus, entrées mangées).
 /// Fermé au PROCHE, ou par saisie du mot de passe Windows (téléphone mort / batterie).
-/// Bloque Win / Alt+Tab / Ctrl+Esc / Alt+F4. Ctrl+Alt+Suppr reste possible (limite Windows).
+/// Bloque Win / Alt+Tab / clics vers les apps. Ctrl+Alt+Suppr reste possible (limite Windows).
 /// </summary>
 public static class SoftLockOverlay
 {
@@ -67,7 +68,8 @@ public static class SoftLockOverlay
             _window.Show();
         }
 
-        _window.Activate();
+        _window.ForceForeground();
+        _window.StartKeepOnTop();
         _window.FocusPassword();
     }
 
@@ -79,6 +81,7 @@ public static class SoftLockOverlay
             return;
         }
 
+        _window.StopKeepOnTop();
         _window.ClearPassword();
         // Close (pas Hide) : sinon WPF garde la fenêtre et bloque OnLastWindowClose.
         _window.Close();
@@ -90,6 +93,7 @@ public static class SoftLockOverlay
         private readonly PasswordBox _password;
         private readonly TextBlock _error;
         private readonly Button _unlock;
+        private DispatcherTimer? _keepOnTop;
 
         public SoftLockWindow()
         {
@@ -101,24 +105,58 @@ public static class SoftLockOverlay
             ShowActivated = true;
             AllowsTransparency = false;
             Background = Brushes.Black;
-            // Pas de chrome / pas d'ombre : écran noir plein + texte uniquement.
             (_password, _error, _unlock) = BuildFields();
             Content = BuildContent(_password, _error, _unlock);
             PreviewKeyDown += OnPreviewKeyDown;
+            SourceInitialized += (_, _) => BindOverlayHwnd();
             Deactivated += (_, _) =>
             {
                 Dispatcher.BeginInvoke(() =>
                 {
                     if (IsVisible)
                     {
-                        CoverVirtualScreen();
-                        Topmost = true;
-                        Activate();
+                        ForceForeground();
                         FocusPassword();
                     }
                 }, DispatcherPriority.Input);
             };
-            Closed += (_, _) => SoftLockInputGuard.Uninstall();
+            Closed += (_, _) =>
+            {
+                StopKeepOnTop();
+                SoftLockInputGuard.Uninstall();
+            };
+        }
+
+        public void StartKeepOnTop()
+        {
+            _keepOnTop ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _keepOnTop.Tick -= OnKeepOnTopTick;
+            _keepOnTop.Tick += OnKeepOnTopTick;
+            _keepOnTop.Start();
+            ForceForeground();
+        }
+
+        public void StopKeepOnTop()
+        {
+            if (_keepOnTop is null)
+            {
+                return;
+            }
+
+            _keepOnTop.Stop();
+            _keepOnTop.Tick -= OnKeepOnTopTick;
+        }
+
+        private void OnKeepOnTopTick(object? sender, EventArgs e)
+        {
+            if (!IsVisible)
+            {
+                return;
+            }
+
+            CoverVirtualScreen();
+            ForceForeground(activate: !IsActive);
+            BindOverlayHwnd();
         }
 
         public void CoverVirtualScreen()
@@ -128,6 +166,44 @@ public static class SoftLockOverlay
             Top = SystemParameters.VirtualScreenTop;
             Width = SystemParameters.VirtualScreenWidth;
             Height = SystemParameters.VirtualScreenHeight;
+        }
+
+        public void ForceForeground(bool activate = true)
+        {
+            CoverVirtualScreen();
+            Topmost = false;
+            Topmost = true;
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                SoftLockInputGuard.SetOverlayHwnd(hwnd);
+                SetWindowPos(
+                    hwnd,
+                    HwndTopmost,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SwpNomove | SwpNosize | SwpShowwindow);
+                if (activate)
+                {
+                    SetForegroundWindow(hwnd);
+                    Activate();
+                }
+            }
+            else if (activate)
+            {
+                Activate();
+            }
+        }
+
+        private void BindOverlayHwnd()
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                SoftLockInputGuard.SetOverlayHwnd(hwnd);
+            }
         }
 
         public void ResetPasswordUi()
@@ -190,7 +266,6 @@ public static class SoftLockOverlay
         {
             var user = Environment.UserName;
             var domain = Environment.UserDomainName;
-            // LOGON32_LOGON_NETWORK = 3 : vérifie sans session interactive complète.
             const int logonNetwork = 3;
             const int providerDefault = 0;
             if (!LogonUser(user, domain, password, logonNetwork, providerDefault, out var token))
@@ -204,7 +279,6 @@ public static class SoftLockOverlay
 
         private static void SecureClear(string s)
         {
-            // string immuable : au moins ne pas garder la référence locale plus longtemps.
             _ = s.Length;
         }
 
@@ -249,7 +323,6 @@ public static class SoftLockOverlay
 
         private static Grid BuildContent(PasswordBox password, TextBlock error, Button unlock)
         {
-            // Fond noir opaque : rien d'autre que le texte / saisie au centre.
             var title = new TextBlock
             {
                 Text = "PC verrouillé",
@@ -285,6 +358,24 @@ public static class SoftLockOverlay
             root.Children.Add(stack);
             return root;
         }
+
+        private static readonly IntPtr HwndTopmost = new(-1);
+        private const uint SwpNosize = 0x0001;
+        private const uint SwpNomove = 0x0002;
+        private const uint SwpShowwindow = 0x0040;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(
+            IntPtr hWnd,
+            IntPtr hWndInsertAfter,
+            int x,
+            int y,
+            int cx,
+            int cy,
+            uint uFlags);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool LogonUser(

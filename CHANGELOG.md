@@ -3,6 +3,16 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.8.3] - 2026-12-14
+
+### Corrigé
+
+- **Verrou logiciel « troué »** : avec des apps ouvertes, l’écran noir restait parfois derrière / cliquable. Overlay forcé au-dessus (timer + `SetWindowPos`), clics hors overlay mangés (hook souris), raccourcis Win+… / Alt+Espace renforcés.
+
+### Modifié
+
+- Exe **1.8.3** ; APK reste **1.6.1**.
+
 ## [1.8.2] - 2026-12-13
 
 ### Corrigé

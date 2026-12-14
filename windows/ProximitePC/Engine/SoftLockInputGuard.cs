@@ -4,18 +4,20 @@ using System.Runtime.InteropServices;
 namespace ProximitePC.Engine;
 
 /// <summary>
-/// Bloque les raccourcis de bascule (Win, Alt+Tab, Ctrl+Esc, …) pendant le verrou logiciel.
+/// Bloque bascule clavier/souris pendant le verrou logiciel (apps ouvertes ne doivent plus recevoir d'entrée).
 /// Impossible de bloquer Ctrl+Alt+Suppr (SAS Winlogon) en mode utilisateur.
 /// </summary>
 internal static class SoftLockInputGuard
 {
     private const int WhKeyboardLl = 13;
+    private const int WhMouseLl = 14;
     private const int WmKeyDown = 0x0100;
     private const int WmSysKeyDown = 0x0104;
     private const int LlkhfAltdown = 0x20;
 
     private const int VkTab = 0x09;
     private const int VkEscape = 0x1B;
+    private const int VkSpace = 0x20;
     private const int VkLshift = 0xA0;
     private const int VkRshift = 0xA1;
     private const int VkLwin = 0x5B;
@@ -23,58 +25,105 @@ internal static class SoftLockInputGuard
     private const int VkLcontrol = 0xA2;
     private const int VkRcontrol = 0xA3;
     private const int VkF4 = 0x73;
+    private const int VkLeft = 0x25;
+    private const int VkUp = 0x26;
+    private const int VkRight = 0x27;
+    private const int VkDown = 0x28;
 
-    private static IntPtr _hook;
-    private static LowLevelKeyboardProc? _proc;
+    private const int GaRoot = 2;
+
+    private static IntPtr _keyboardHook;
+    private static IntPtr _mouseHook;
+    private static LowLevelKeyboardProc? _keyboardProc;
+    private static LowLevelMouseProc? _mouseProc;
+    private static IntPtr _overlayHwnd;
+
+    public static void SetOverlayHwnd(IntPtr hwnd) => _overlayHwnd = hwnd;
 
     public static void Install()
     {
-        if (_hook != IntPtr.Zero)
+        if (_keyboardHook != IntPtr.Zero)
         {
             return;
         }
 
-        _proc = HookCallback;
         using var cur = Process.GetCurrentProcess();
         using var mod = cur.MainModule;
         var hMod = GetModuleHandle(mod?.ModuleName);
-        _hook = SetWindowsHookEx(WhKeyboardLl, _proc, hMod, 0);
+
+        _keyboardProc = KeyboardHookCallback;
+        _mouseProc = MouseHookCallback;
+        _keyboardHook = SetWindowsHookEx(WhKeyboardLl, _keyboardProc, hMod, 0);
+        _mouseHook = SetWindowsHookEx(WhMouseLl, _mouseProc, hMod, 0);
     }
 
     public static void Uninstall()
     {
-        if (_hook == IntPtr.Zero)
+        if (_keyboardHook != IntPtr.Zero)
         {
-            return;
+            UnhookWindowsHookEx(_keyboardHook);
+            _keyboardHook = IntPtr.Zero;
         }
 
-        UnhookWindowsHookEx(_hook);
-        _hook = IntPtr.Zero;
-        _proc = null;
+        if (_mouseHook != IntPtr.Zero)
+        {
+            UnhookWindowsHookEx(_mouseHook);
+            _mouseHook = IntPtr.Zero;
+        }
+
+        _keyboardProc = null;
+        _mouseProc = null;
+        _overlayHwnd = IntPtr.Zero;
     }
 
-    private static IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    private static IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode >= 0 && (wParam == (IntPtr)WmKeyDown || wParam == (IntPtr)WmSysKeyDown))
         {
             var info = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
-            if (ShouldBlock(info))
+            if (ShouldBlockKey(info))
             {
                 return (IntPtr)1;
             }
         }
 
-        return CallNextHookEx(_hook, nCode, wParam, lParam);
+        return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
     }
 
-    private static bool ShouldBlock(KbdLlHookStruct info)
+    private static IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && IsBlockingMouseMessage(unchecked((int)wParam.ToInt64())))
+        {
+            var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
+            if (!IsPointOnOverlay(info.Pt))
+            {
+                return (IntPtr)1;
+            }
+        }
+
+        return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+    }
+
+    /// <summary>Clics / molette hors overlay = mangés. Move libre (curseur visible).</summary>
+    internal static bool IsBlockingMouseMessage(int msg) =>
+        msg is >= 0x0201 and <= 0x020E // BUTTON* … MOUSEHWHEEL
+            && msg is not 0x0200; // WM_MOUSEMOVE
+
+    internal static bool ShouldBlockKey(KbdLlHookStruct info)
     {
         var vk = info.VkCode;
         var alt = (info.Flags & LlkhfAltdown) != 0;
         var ctrl = IsDown(VkLcontrol) || IsDown(VkRcontrol);
         var shift = IsDown(VkLshift) || IsDown(VkRshift);
+        var win = IsDown(VkLwin) || IsDown(VkRwin);
 
         if (vk is VkLwin or VkRwin)
+        {
+            return true;
+        }
+
+        // Toute combinaison Win+… (D, Tab, flèches bureaux virtuels, …)
+        if (win)
         {
             return true;
         }
@@ -89,7 +138,6 @@ internal static class SoftLockInputGuard
             return true;
         }
 
-        // Ctrl+Shift+Esc → Gestionnaire des tâches
         if (vk == VkEscape && ctrl && shift)
         {
             return true;
@@ -100,15 +148,40 @@ internal static class SoftLockInputGuard
             return true;
         }
 
+        // Menu système / cycle fenêtres (Alt+Espace, Alt+flèches)
+        if (alt && vk is VkSpace or VkLeft or VkUp or VkRight or VkDown)
+        {
+            return true;
+        }
+
         return false;
+    }
+
+    private static bool IsPointOnOverlay(Point pt)
+    {
+        if (_overlayHwnd == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var hit = WindowFromPoint(pt);
+        if (hit == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var root = GetAncestor(hit, GaRoot);
+        return root == _overlayHwnd || hit == _overlayHwnd;
     }
 
     private static bool IsDown(int vKey) => (GetAsyncKeyState(vKey) & 0x8000) != 0;
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
+    private delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
     [StructLayout(LayoutKind.Sequential)]
-    private struct KbdLlHookStruct
+    internal struct KbdLlHookStruct
     {
         public int VkCode;
         public int ScanCode;
@@ -117,8 +190,28 @@ internal static class SoftLockInputGuard
         public IntPtr DwExtraInfo;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MsllHookStruct
+    {
+        public Point Pt;
+        public int MouseData;
+        public int Flags;
+        public int Time;
+        public IntPtr DwExtraInfo;
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool UnhookWindowsHookEx(IntPtr hhk);
@@ -131,4 +224,10 @@ internal static class SoftLockInputGuard
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, int flags);
 }

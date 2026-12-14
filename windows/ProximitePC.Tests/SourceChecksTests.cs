@@ -155,6 +155,19 @@ public class SourceChecksTests
     }
 
     [Fact]
+    public void SoftLock_reste_opaque_topmost_et_bloque_souris()
+    {
+        var overlay = File.ReadAllText(Path.Combine(RepoRoot, "windows", "ProximitePC", "Engine", "SoftLockOverlay.cs"));
+        var guard = File.ReadAllText(Path.Combine(RepoRoot, "windows", "ProximitePC", "Engine", "SoftLockInputGuard.cs"));
+        Assert.Contains("StartKeepOnTop", overlay, StringComparison.Ordinal);
+        Assert.Contains("SetWindowPos", overlay, StringComparison.Ordinal);
+        Assert.Contains("AllowsTransparency = false", overlay, StringComparison.Ordinal);
+        Assert.Contains("WhMouseLl", guard, StringComparison.Ordinal);
+        Assert.Contains("WindowFromPoint", guard, StringComparison.Ordinal);
+        Assert.DoesNotContain("LockWorkStation", overlay, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Aucun_lancement_shell_script_hors_build()
     {
         // Garde : zéro powershell / cmd / .ps1 / .cmd / reg.exe / icacls / sc.exe dans l'appli.
