@@ -67,9 +67,9 @@ dependencies {
     // Scanner QR Google (Play Services), sans permission CAMERA pour l'appli
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // Vérification minisign (Ed25519) des mises à jour
-    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
-    detektPlugins("io.gitlab.arturbosch.detekt:detekt-formatting:1.23.7")
+    testImplementation("org.json:json:20260814")
+    detektPlugins("io.gitlab.arturbosch.detekt:detekt-formatting:1.23.8")
 }
