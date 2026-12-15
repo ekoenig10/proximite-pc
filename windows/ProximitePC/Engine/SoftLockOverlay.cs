@@ -9,9 +9,9 @@ using System.Windows.Threading;
 namespace ProximitePC.Engine;
 
 /// <summary>
-/// Verrou logiciel plein écran noir (comme un vrai lock : opaque, au-dessus, entrées mangées).
-/// Fermé au PROCHE, ou par saisie du mot de passe Windows (téléphone mort / batterie).
-/// Bloque Win / Alt+Tab / clics vers les apps. Ctrl+Alt+Suppr reste possible (limite Windows).
+/// Verrou logiciel plein écran noir.
+/// Hooks clavier/souris seulement après HWND valide (fail-open sinon).
+/// Secours : mot de passe Windows, PROCHE, ou Ctrl+Shift+Alt+K.
 /// </summary>
 public static class SoftLockOverlay
 {
@@ -41,6 +41,7 @@ public static class SoftLockOverlay
         var dispatcher = Application.Current?.Dispatcher;
         if (dispatcher is null)
         {
+            SoftLockInputGuard.Disarm();
             return;
         }
 
@@ -55,7 +56,25 @@ public static class SoftLockOverlay
 
     private static void ShowCore()
     {
-        SoftLockInputGuard.Install();
+        SoftLockInputGuard.EmergencyUnlock = () =>
+        {
+            var d = Application.Current?.Dispatcher;
+            if (d is null)
+            {
+                SoftLockInputGuard.Disarm();
+                return;
+            }
+
+            if (d.CheckAccess())
+            {
+                HideCore();
+            }
+            else
+            {
+                d.BeginInvoke(HideCore);
+            }
+        };
+
         if (_window is null)
         {
             _window = new SoftLockWindow();
@@ -68,14 +87,22 @@ public static class SoftLockOverlay
             _window.Show();
         }
 
-        _window.ForceForeground();
+        // HWND d'abord, hooks ensuite — jamais l'inverse (incident 1.8.3).
+        _window.ForceTopmost(activate: true);
+        var hwnd = new WindowInteropHelper(_window).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            SoftLockInputGuard.Arm(hwnd);
+        }
+
         _window.StartKeepOnTop();
         _window.FocusPassword();
     }
 
     private static void HideCore()
     {
-        SoftLockInputGuard.Uninstall();
+        SoftLockInputGuard.Disarm();
+        SoftLockInputGuard.EmergencyUnlock = null;
         if (_window is null)
         {
             return;
@@ -83,7 +110,6 @@ public static class SoftLockOverlay
 
         _window.StopKeepOnTop();
         _window.ClearPassword();
-        // Close (pas Hide) : sinon WPF garde la fenêtre et bloque OnLastWindowClose.
         _window.Close();
         _window = null;
     }
@@ -92,8 +118,10 @@ public static class SoftLockOverlay
     {
         private readonly PasswordBox _password;
         private readonly TextBlock _error;
+        private readonly TextBlock _hint;
         private readonly Button _unlock;
         private DispatcherTimer? _keepOnTop;
+        private int _failedAttempts;
 
         public SoftLockWindow()
         {
@@ -105,17 +133,26 @@ public static class SoftLockOverlay
             ShowActivated = true;
             AllowsTransparency = false;
             Background = Brushes.Black;
-            (_password, _error, _unlock) = BuildFields();
-            Content = BuildContent(_password, _error, _unlock);
+            (_password, _error, _hint, _unlock) = BuildFields();
+            Content = BuildContent(_password, _error, _hint, _unlock);
             PreviewKeyDown += OnPreviewKeyDown;
-            SourceInitialized += (_, _) => BindOverlayHwnd();
+            // Filet UI si le hook rate la combo (focus PasswordBox).
+            _password.PreviewKeyDown += OnEmergencyPreviewKeyDown;
+            SourceInitialized += (_, _) =>
+            {
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero && IsVisible)
+                {
+                    SoftLockInputGuard.Arm(hwnd);
+                }
+            };
             Deactivated += (_, _) =>
             {
                 Dispatcher.BeginInvoke(() =>
                 {
                     if (IsVisible)
                     {
-                        ForceForeground();
+                        ForceTopmost(activate: true);
                         FocusPassword();
                     }
                 }, DispatcherPriority.Input);
@@ -123,17 +160,18 @@ public static class SoftLockOverlay
             Closed += (_, _) =>
             {
                 StopKeepOnTop();
-                SoftLockInputGuard.Uninstall();
+                SoftLockInputGuard.Disarm();
             };
         }
 
         public void StartKeepOnTop()
         {
-            _keepOnTop ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            // 1 s : assez pour rester au-dessus, sans spammer SetForeground (casse la saisie MDP).
+            _keepOnTop ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _keepOnTop.Tick -= OnKeepOnTopTick;
             _keepOnTop.Tick += OnKeepOnTopTick;
             _keepOnTop.Start();
-            ForceForeground();
+            ForceTopmost(activate: true);
         }
 
         public void StopKeepOnTop()
@@ -151,12 +189,22 @@ public static class SoftLockOverlay
         {
             if (!IsVisible)
             {
+                SoftLockInputGuard.Disarm();
                 return;
             }
 
             CoverVirtualScreen();
-            ForceForeground(activate: !IsActive);
-            BindOverlayHwnd();
+            // Réaffirmer Topmost sans voler le focus si le PasswordBox l'a déjà.
+            ForceTopmost(activate: !IsActive);
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                SoftLockInputGuard.Arm(hwnd);
+            }
+            else
+            {
+                SoftLockInputGuard.Disarm();
+            }
         }
 
         public void CoverVirtualScreen()
@@ -168,48 +216,42 @@ public static class SoftLockOverlay
             Height = SystemParameters.VirtualScreenHeight;
         }
 
-        public void ForceForeground(bool activate = true)
+        public void ForceTopmost(bool activate)
         {
             CoverVirtualScreen();
             Topmost = false;
             Topmost = true;
             var hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd != IntPtr.Zero)
+            if (hwnd == IntPtr.Zero)
             {
-                SoftLockInputGuard.SetOverlayHwnd(hwnd);
-                SetWindowPos(
-                    hwnd,
-                    HwndTopmost,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SwpNomove | SwpNosize | SwpShowwindow);
                 if (activate)
                 {
-                    SetForegroundWindow(hwnd);
                     Activate();
                 }
+
+                return;
             }
-            else if (activate)
+
+            SetWindowPos(
+                hwnd,
+                HwndTopmost,
+                0,
+                0,
+                0,
+                0,
+                SwpNomove | SwpNosize | SwpShowwindow | (activate ? 0u : SwpNoactivate));
+            if (activate)
             {
                 Activate();
-            }
-        }
-
-        private void BindOverlayHwnd()
-        {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd != IntPtr.Zero)
-            {
-                SoftLockInputGuard.SetOverlayHwnd(hwnd);
             }
         }
 
         public void ResetPasswordUi()
         {
             ClearPassword();
+            _failedAttempts = 0;
             _error.Text = string.Empty;
+            _hint.Text = "Rapproche le téléphone, ou saisis ton mot de passe Windows.";
             _unlock.IsEnabled = true;
         }
 
@@ -225,11 +267,39 @@ public static class SoftLockOverlay
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (TryHandleEmergencyChord(e))
+            {
+                return;
+            }
+
             if (e.Key == Key.Enter)
             {
                 TryUnlockWithPassword();
                 e.Handled = true;
             }
+        }
+
+        private void OnEmergencyPreviewKeyDown(object sender, KeyEventArgs e) =>
+            TryHandleEmergencyChord(e);
+
+        private static bool TryHandleEmergencyChord(KeyEventArgs e)
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key != Key.K)
+            {
+                return false;
+            }
+
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == 0
+                || (Keyboard.Modifiers & ModifierKeys.Shift) == 0
+                || (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+            {
+                return false;
+            }
+
+            e.Handled = true;
+            SoftLockOverlay.Hide();
+            return true;
         }
 
         private void TryUnlockWithPassword()
@@ -247,7 +317,13 @@ public static class SoftLockOverlay
             {
                 if (!VerifyWindowsPassword(pwd))
                 {
+                    _failedAttempts++;
                     _error.Text = "Mot de passe incorrect.";
+                    if (_failedAttempts >= 2)
+                    {
+                        _error.Text = "Mot de passe incorrect.";
+                    }
+
                     ClearPassword();
                     FocusPassword();
                     return;
@@ -282,7 +358,7 @@ public static class SoftLockOverlay
             _ = s.Length;
         }
 
-        private (PasswordBox password, TextBlock error, Button unlock) BuildFields()
+        private (PasswordBox password, TextBlock error, TextBlock hint, Button unlock) BuildFields()
         {
             var password = new PasswordBox
             {
@@ -306,6 +382,17 @@ public static class SoftLockOverlay
                 TextWrapping = TextWrapping.Wrap,
                 MaxWidth = 420,
             };
+            var hint = new TextBlock
+            {
+                Text = "Rapproche le téléphone, ou saisis ton mot de passe Windows.",
+                FontSize = 16,
+                Foreground = new SolidColorBrush(Color.FromRgb(180, 190, 200)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0, 16, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 480,
+            };
             var unlock = new Button
             {
                 Content = "Déverrouiller",
@@ -318,10 +405,10 @@ public static class SoftLockOverlay
                 BorderThickness = new Thickness(0),
             };
             unlock.Click += (_, _) => TryUnlockWithPassword();
-            return (password, error, unlock);
+            return (password, error, hint, unlock);
         }
 
-        private static Grid BuildContent(PasswordBox password, TextBlock error, Button unlock)
+        private static Grid BuildContent(PasswordBox password, TextBlock error, TextBlock hint, Button unlock)
         {
             var title = new TextBlock
             {
@@ -330,17 +417,6 @@ public static class SoftLockOverlay
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Brushes.White,
                 HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            var hint = new TextBlock
-            {
-                Text = "Rapproche le téléphone, ou saisis ton mot de passe Windows.",
-                FontSize = 16,
-                Foreground = new SolidColorBrush(Color.FromRgb(180, 190, 200)),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                TextAlignment = TextAlignment.Center,
-                Margin = new Thickness(0, 16, 0, 0),
-                TextWrapping = TextWrapping.Wrap,
-                MaxWidth = 480,
             };
 
             var stack = new StackPanel
@@ -362,6 +438,7 @@ public static class SoftLockOverlay
         private static readonly IntPtr HwndTopmost = new(-1);
         private const uint SwpNosize = 0x0001;
         private const uint SwpNomove = 0x0002;
+        private const uint SwpNoactivate = 0x0010;
         private const uint SwpShowwindow = 0x0040;
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -373,9 +450,6 @@ public static class SoftLockOverlay
             int cx,
             int cy,
             uint uFlags);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern bool LogonUser(

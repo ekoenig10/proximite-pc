@@ -114,7 +114,7 @@ public class JournalTests
             Assert.Contains("ligne-a", body);
             Assert.Contains("ligne-b", body);
             Assert.Equal(Journal.MaxFileBytes, 2_000_000);
-            Assert.Equal(5, Journal.MaxFiles);
+            Assert.Equal(30, Journal.MaxFiles);
         }
         finally
         {

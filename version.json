@@ -3,6 +3,6 @@
   "versionName": "1.6.1",
   "apkUrl": "https://github.com/ekoenig10/proximite-pc/releases/latest/download/ProximitePC.apk",
   "sha256": "498452c04646b8fdd4fa0cbf5fe10f64ff8531a3bf631c9aefb133c4ab7eae06",
-  "exeSha256": "8e35a817784e24de241d475101d810084da55fe9ab5352eea25567ad1740f253",
-  "notes": "1.8.3 exe — soft lock opaque : overlay topmost + blocage clics apps ouvertes. APK 1.6.1."
+  "exeSha256": "7ab57731f4277cc696e878596d0cc48d282c6734cba90a6095a7b41311588bb5",
+  "notes": "1.8.5 exe — journal LOIN/PERDU moins verbeux (1×/60s) + rotation 30×2Mo ; SoftLock fail-open (hooks après HWND). APK 1.6.1."
 }

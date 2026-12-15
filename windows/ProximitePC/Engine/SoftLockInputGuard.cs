@@ -4,8 +4,10 @@ using System.Runtime.InteropServices;
 namespace ProximitePC.Engine;
 
 /// <summary>
-/// Bloque bascule clavier/souris pendant le verrou logiciel (apps ouvertes ne doivent plus recevoir d'entrée).
-/// Impossible de bloquer Ctrl+Alt+Suppr (SAS Winlogon) en mode utilisateur.
+/// Bloque bascule clavier/souris pendant le verrou logiciel.
+/// Fail-open : sans HWND armé, aucune entrée n'est mangée (évite PC mort si overlay rate).
+/// Urgence : Ctrl+Shift+Alt+K appelle <see cref="EmergencyUnlock"/> (retrait hooks + soft lock).
+/// Ctrl+Alt+Suppr reste une limite Winlogon.
 /// </summary>
 internal static class SoftLockInputGuard
 {
@@ -18,12 +20,15 @@ internal static class SoftLockInputGuard
     private const int VkTab = 0x09;
     private const int VkEscape = 0x1B;
     private const int VkSpace = 0x20;
+    private const int VkK = 0x4B;
     private const int VkLshift = 0xA0;
     private const int VkRshift = 0xA1;
     private const int VkLwin = 0x5B;
     private const int VkRwin = 0x5C;
     private const int VkLcontrol = 0xA2;
     private const int VkRcontrol = 0xA3;
+    private const int VkLmenu = 0xA4;
+    private const int VkRmenu = 0xA5;
     private const int VkF4 = 0x73;
     private const int VkLeft = 0x25;
     private const int VkUp = 0x26;
@@ -37,28 +42,37 @@ internal static class SoftLockInputGuard
     private static LowLevelKeyboardProc? _keyboardProc;
     private static LowLevelMouseProc? _mouseProc;
     private static IntPtr _overlayHwnd;
+    private static bool _armed;
+
+    /// <summary>Appelé depuis le hook (thread pool) — doit dispatcher vers l'UI.</summary>
+    public static Action? EmergencyUnlock { get; set; }
+
+    public static bool IsArmed => _armed && _overlayHwnd != IntPtr.Zero;
 
     public static void SetOverlayHwnd(IntPtr hwnd) => _overlayHwnd = hwnd;
 
-    public static void Install()
+    /// <summary>Installe les hooks seulement si un HWND overlay valide est fourni.</summary>
+    public static void Arm(IntPtr overlayHwnd)
     {
-        if (_keyboardHook != IntPtr.Zero)
+        if (overlayHwnd == IntPtr.Zero)
         {
             return;
         }
 
-        using var cur = Process.GetCurrentProcess();
-        using var mod = cur.MainModule;
-        var hMod = GetModuleHandle(mod?.ModuleName);
+        _overlayHwnd = overlayHwnd;
+        _armed = true;
+        InstallHooksIfNeeded();
+    }
 
-        _keyboardProc = KeyboardHookCallback;
-        _mouseProc = MouseHookCallback;
-        _keyboardHook = SetWindowsHookEx(WhKeyboardLl, _keyboardProc, hMod, 0);
-        _mouseHook = SetWindowsHookEx(WhMouseLl, _mouseProc, hMod, 0);
+    public static void Disarm()
+    {
+        _armed = false;
+        Uninstall();
     }
 
     public static void Uninstall()
     {
+        _armed = false;
         if (_keyboardHook != IntPtr.Zero)
         {
             UnhookWindowsHookEx(_keyboardHook);
@@ -76,12 +90,43 @@ internal static class SoftLockInputGuard
         _overlayHwnd = IntPtr.Zero;
     }
 
+    private static void InstallHooksIfNeeded()
+    {
+        if (_keyboardHook != IntPtr.Zero)
+        {
+            return;
+        }
+
+        using var cur = Process.GetCurrentProcess();
+        using var mod = cur.MainModule;
+        var hMod = GetModuleHandle(mod?.ModuleName);
+
+        _keyboardProc = KeyboardHookCallback;
+        _mouseProc = MouseHookCallback;
+        _keyboardHook = SetWindowsHookEx(WhKeyboardLl, _keyboardProc, hMod, 0);
+        _mouseHook = SetWindowsHookEx(WhMouseLl, _mouseProc, hMod, 0);
+    }
+
     private static IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode >= 0 && (wParam == (IntPtr)WmKeyDown || wParam == (IntPtr)WmSysKeyDown))
         {
             var info = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
-            if (ShouldBlockKey(info))
+            if (IsEmergencyChord(info))
+            {
+                try
+                {
+                    EmergencyUnlock?.Invoke();
+                }
+                catch
+                {
+                    // fail-open : au pire on mangera la touche
+                }
+
+                return (IntPtr)1;
+            }
+
+            if (_armed && ShouldBlockKey(info))
             {
                 return (IntPtr)1;
             }
@@ -92,6 +137,12 @@ internal static class SoftLockInputGuard
 
     private static IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
+        // Fail-open : pas d'overlay armé → ne jamais manger la souris (régression 1.8.3).
+        if (!_armed || _overlayHwnd == IntPtr.Zero)
+        {
+            return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
         if (nCode >= 0 && IsBlockingMouseMessage(unchecked((int)wParam.ToInt64())))
         {
             var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
@@ -104,25 +155,43 @@ internal static class SoftLockInputGuard
         return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
     }
 
-    /// <summary>Clics / molette hors overlay = mangés. Move libre (curseur visible).</summary>
+    /// <summary>Clics / molette hors overlay = mangés. Move libre.</summary>
     internal static bool IsBlockingMouseMessage(int msg) =>
-        msg is >= 0x0201 and <= 0x020E // BUTTON* … MOUSEHWHEEL
-            && msg is not 0x0200; // WM_MOUSEMOVE
+        msg is >= 0x0201 and <= 0x020E;
+
+    /// <summary>Ctrl+Shift+Alt+K — sortie de secours soft lock.</summary>
+    internal static bool IsEmergencyChord(KbdLlHookStruct info)
+    {
+        if (info.VkCode != VkK)
+        {
+            return false;
+        }
+
+        var ctrl = IsDown(VkLcontrol) || IsDown(VkRcontrol);
+        var shift = IsDown(VkLshift) || IsDown(VkRshift);
+        var alt = (info.Flags & LlkhfAltdown) != 0
+            || IsDown(VkLmenu)
+            || IsDown(VkRmenu);
+        return ctrl && shift && alt;
+    }
 
     internal static bool ShouldBlockKey(KbdLlHookStruct info)
     {
         var vk = info.VkCode;
-        var alt = (info.Flags & LlkhfAltdown) != 0;
+        var alt = (info.Flags & LlkhfAltdown) != 0
+            || IsDown(VkLmenu)
+            || IsDown(VkRmenu);
         var ctrl = IsDown(VkLcontrol) || IsDown(VkRcontrol);
         var shift = IsDown(VkLshift) || IsDown(VkRshift);
         var win = IsDown(VkLwin) || IsDown(VkRwin);
 
+        // Touche Windows + toute combo Win+… (D, Tab, …) — max lock.
+        // L'urgence Ctrl+Shift+Alt+K est testée AVANT (KeyboardHookCallback).
         if (vk is VkLwin or VkRwin)
         {
             return true;
         }
 
-        // Toute combinaison Win+… (D, Tab, flèches bureaux virtuels, …)
         if (win)
         {
             return true;
@@ -148,7 +217,6 @@ internal static class SoftLockInputGuard
             return true;
         }
 
-        // Menu système / cycle fenêtres (Alt+Espace, Alt+flèches)
         if (alt && vk is VkSpace or VkLeft or VkUp or VkRight or VkDown)
         {
             return true;
@@ -161,7 +229,7 @@ internal static class SoftLockInputGuard
     {
         if (_overlayHwnd == IntPtr.Zero)
         {
-            return false;
+            return true; // fail-open côté appelant déjà géré ; ne pas mentir ici
         }
 
         var hit = WindowFromPoint(pt);

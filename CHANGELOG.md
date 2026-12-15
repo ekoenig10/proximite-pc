@@ -3,6 +3,29 @@
 Format [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/),
 versionnement sémantique.
 
+## [1.8.5] - 2026-12-15
+
+### Corrigé
+
+- **Soft lock PC mort** : hooks seulement après HWND (Arm), souris fail-open si non armé, keep-top sans voler le focus, secours clavier Ctrl+Shift+Alt+K.
+
+### Modifié
+
+- Journal : en LOIN/PERDU, Detailed (filtre/fsm/graph + non-PXK1) limité à **1× / 60 s** — conserve une nuit de logs.
+- Rotation journal : **30 × 2 Mo** (au lieu de 5).
+- Transitions SoftLock / PROCHE / `auth=ok` restent en Info ou Detailed non bridé.
+- Exe **1.8.5** ; APK reste **1.6.1**.
+
+## [1.8.4] - 2026-12-14
+
+### Corrigé
+
+- **Soft lock PC mort (1.8.3)** : hooks installés avant HWND + souris fail-closed + `SetForeground` 250 ms bloquaient la session déjà ouverte. Hooks seulement après HWND (`Arm`), souris fail-open si non armé, plus de blocage « Win maintenue = tout le clavier », keep-top 1 s sans voler le focus, secours **Ctrl+Shift+Alt+K**.
+
+### Modifié
+
+- Exe **1.8.4** ; APK reste **1.6.1**. Pas de démarrage auto tant que non validé.
+
 ## [1.8.3] - 2026-12-14
 
 ### Corrigé

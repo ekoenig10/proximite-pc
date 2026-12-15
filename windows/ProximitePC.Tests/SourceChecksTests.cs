@@ -155,16 +155,22 @@ public class SourceChecksTests
     }
 
     [Fact]
-    public void SoftLock_reste_opaque_topmost_et_bloque_souris()
+    public void SoftLock_reste_opaque_topmost_et_fail_open()
     {
         var overlay = File.ReadAllText(Path.Combine(RepoRoot, "windows", "ProximitePC", "Engine", "SoftLockOverlay.cs"));
         var guard = File.ReadAllText(Path.Combine(RepoRoot, "windows", "ProximitePC", "Engine", "SoftLockInputGuard.cs"));
         Assert.Contains("StartKeepOnTop", overlay, StringComparison.Ordinal);
         Assert.Contains("SetWindowPos", overlay, StringComparison.Ordinal);
         Assert.Contains("AllowsTransparency = false", overlay, StringComparison.Ordinal);
+        Assert.Contains("SoftLockInputGuard.Arm", overlay, StringComparison.Ordinal);
+        Assert.Contains("EmergencyUnlock", overlay, StringComparison.Ordinal);
         Assert.Contains("WhMouseLl", guard, StringComparison.Ordinal);
         Assert.Contains("WindowFromPoint", guard, StringComparison.Ordinal);
+        Assert.Contains("IsEmergencyChord", guard, StringComparison.Ordinal);
+        Assert.Contains("_armed", guard, StringComparison.Ordinal);
         Assert.DoesNotContain("LockWorkStation", overlay, StringComparison.Ordinal);
+        // Régression 1.8.3 : ne plus installer les hooks avant la fenêtre.
+        Assert.DoesNotContain("SoftLockInputGuard.Install();", overlay, StringComparison.Ordinal);
     }
 
     [Fact]

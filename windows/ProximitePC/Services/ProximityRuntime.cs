@@ -26,6 +26,10 @@ public sealed class ProximityRuntime
     private double _lastRejectLogT = double.NegativeInfinity;
     private ProximityState? _lastLoggedEtat;
     private double _lastRateLogT = double.NegativeInfinity;
+    private double _lastQuietVerboseT = double.NegativeInfinity;
+    private double _lastNonPxkFarLogT = double.NegativeInfinity;
+    /// <summary>En LOIN/PERDU : cadence max des lignes Detailed (filtre/fsm/graph/non-PXK1).</summary>
+    public const double QuietFarVerboseIntervalSec = 60.0;
     private volatile bool _scannerOk = true;
     private string _scannerMsg = "démarrage…";
     private double _lastForcedSample = double.NegativeInfinity;
@@ -174,14 +178,22 @@ public sealed class ProximityRuntime
         bool scannerError = !_scannerOk;
         _controller.Process(snap, scannerError: scannerError, authenticated: authenticated);
 
-        _journal.Detailed(LogCategory.Filtre,
-            $"t_ms={(long)(now * 1000)} p75={snap.Haut?.ToString("0.0") ?? "–"} p45={snap.Bas?.ToString("0.0") ?? "–"} " +
-            $"pente={snap.Pente?.ToString("0.0") ?? "–"} n={snap.AnnoncesFenetre} hampel_rejet={snap.HampelRejects} " +
-            $"rssi_brut={snap.Dernier?.ToString("0.0") ?? "–"} decision={snap.Decision}");
-        _journal.Detailed(LogCategory.Fsm, _controller.DescribeFsmTick(snap, scannerError, authenticated));
-        _journal.Detailed(LogCategory.Graph,
-            $"t_ms={(long)(now * 1000)} rssi_brut={snap.Dernier?.ToString("0.0") ?? "–"} " +
-            $"rssi_filtre={snap.Haut?.ToString("0.0") ?? "–"} decision={snap.Decision} etat={snap.Etat}");
+        // LOIN/PERDU : ne pas saturer la rotation (nuit = millions de ticks identiques).
+        bool quietFar = snap.Decision == Decision.Loin || snap.Etat is ProximityState.Loin or ProximityState.Perdu;
+        bool emitVerbose = !quietFar || now - _lastQuietVerboseT >= QuietFarVerboseIntervalSec;
+        if (emitVerbose)
+        {
+            if (quietFar)
+                _lastQuietVerboseT = now;
+            _journal.Detailed(LogCategory.Filtre,
+                $"t_ms={(long)(now * 1000)} p75={snap.Haut?.ToString("0.0") ?? "–"} p45={snap.Bas?.ToString("0.0") ?? "–"} " +
+                $"pente={snap.Pente?.ToString("0.0") ?? "–"} n={snap.AnnoncesFenetre} hampel_rejet={snap.HampelRejects} " +
+                $"rssi_brut={snap.Dernier?.ToString("0.0") ?? "–"} decision={snap.Decision}");
+            _journal.Detailed(LogCategory.Fsm, _controller.DescribeFsmTick(snap, scannerError, authenticated));
+            _journal.Detailed(LogCategory.Graph,
+                $"t_ms={(long)(now * 1000)} rssi_brut={snap.Dernier?.ToString("0.0") ?? "–"} " +
+                $"rssi_filtre={snap.Haut?.ToString("0.0") ?? "–"} decision={snap.Decision} etat={snap.Etat}");
+        }
 
         if (_lastLoggedEtat != snap.Etat)
         {
@@ -381,6 +393,12 @@ public sealed class ProximityRuntime
         string extra = samePhone
             ? $" scanRsp={(a.IsScanResponse ? "oui" : "non")}{lengths}"
             : "";
+        // Bruit BLE ambiant : en LOIN/PERDU, 1 ligne / 60 s max (garder auth=ok + transitions Info).
+        bool farQuiet = LastSnap is { Decision: Decision.Loin } or { Etat: ProximityState.Loin or ProximityState.Perdu };
+        if (farQuiet && a.T - _lastNonPxkFarLogT < QuietFarVerboseIntervalSec)
+            return;
+        if (farQuiet)
+            _lastNonPxkFarLogT = a.T;
         _journal.Detailed(LogCategory.Ble,
             $"t_ms={tMs} rssi={a.Rssi} bt={anon} compteur=- keyId=- auth=rejet(non-PXK1) doublon=non{extra}");
     }

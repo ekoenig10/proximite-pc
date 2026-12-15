@@ -30,13 +30,13 @@ public enum LogCategory
 
 /// <summary>
 /// Journal rotatif dans %APPDATA%\ble-proximite\journaux\.
-/// Niveaux info/détaillé ; écriture asynchrone bufferisée ; rotation 5 × 2 Mo ; export CSV.
+/// Niveaux info/détaillé ; écriture asynchrone bufferisée ; rotation 30 × 2 Mo ; export CSV.
 /// Ne contient jamais la clé d'appairage ni le HMAC complet.
 /// </summary>
 public sealed class Journal : IDisposable
 {
     public const long MaxFileBytes = 2_000_000;
-    public const int MaxFiles = 5;
+    public const int MaxFiles = 30;
     public const string FilePrefix = "proximite";
     public const int MaxPendingLines = 50_000;
 
